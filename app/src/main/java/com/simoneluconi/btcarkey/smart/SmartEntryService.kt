@@ -47,6 +47,8 @@ class SmartEntryService : Service() {
     private val app get() = application as BtCarKeyApp
     /** The car's name while this visit has left it unlocked (unlocked, not locked yet). */
     private var leftOpen: String? = null
+    /** The "may still be unlocked" notice was already given for this visit. */
+    private var toldLeftOpen = false
     /** Serial of the car this visit is for, so a missed lock can be filed under it. */
     private var visitSerial: String? = null
 
@@ -132,6 +134,13 @@ class SmartEntryService : Service() {
         while (scope.isActive) {
             wakeLock.acquire(WAKE_MS)
             val now = System.currentTimeMillis()
+            // An unlock from the app's button counts the same as one smart unlock did itself.
+            // Before the link check: walking away may already have dropped the connection.
+            if (app.smart.leftOpen.value && logic.phase != Phase.UNLOCKED) {
+                EventLog.log("Smart: unlocked from the app, locking when you walk away")
+                logic.onUnlocked(now)
+                leftOpen = name
+            }
             if (!controller.isLinkedTo(serial)) {
                 // A short drop (a dip in the signal): the link comes back by itself, and the lock is still to send
                 EventLog.log("Smart: link lost, waiting up to ${RELINK_MS / 1000} s for it to come back")
@@ -251,7 +260,8 @@ class SmartEntryService : Service() {
      */
     private fun warnIfLeftOpen(commandAlreadyRecorded: Boolean = false) {
         val name = leftOpen ?: return
-        if (app.smart.leftOpen.value) return
+        if (toldLeftOpen) return
+        toldLeftOpen = true
         if (!commandAlreadyRecorded) app.history.recordMissedComfortLock(visitSerial)
         EventLog.log("Smart: leaving $name unlocked, could not lock: locking it the next time it is in range")
         app.smart.setLeftOpen(true)

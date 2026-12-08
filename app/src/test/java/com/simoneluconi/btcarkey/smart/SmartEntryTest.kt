@@ -94,6 +94,27 @@ class SmartEntryLogicTest {
     }
 
     @Test
+    fun `walking away locks after the phone was close, even without an unlock`() {
+        val l = logic(requireUnlocked = true)
+        // At the door with the phone locked: no unlock is sent, the driver may have used the key
+        assertEquals(Decision.NONE, l.feed(-60, -60, -60, phoneUnlocked = false).last())
+        assertEquals(Decision.LOCK, l.feed(-82, -84, -86, phoneUnlocked = false, from = 4000).last())
+    }
+
+    @Test
+    fun `once the phone has been close, waiting does not give up`() {
+        val l = logic(requireUnlocked = true)
+        l.feed(-60, -60, -60, phoneUnlocked = false)
+        assertEquals(Decision.NONE, l.onSample(-60, SmartEntryLogic.APPROACH_TIMEOUT_MS + 1, false))
+    }
+
+    @Test
+    fun `passing by without coming close does not lock`() {
+        val l = logic()
+        assertEquals(List(4) { Decision.NONE }, l.feed(-85, -88, -90, -92))
+    }
+
+    @Test
     fun `with the phone-unlocked option it waits for the phone`() {
         val l = logic(requireUnlocked = true)
         assertEquals(Decision.NONE, l.feed(-60, -60, -60, phoneUnlocked = false).last())

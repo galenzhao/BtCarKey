@@ -68,8 +68,9 @@ class SmartEntrySettings(context: Context) {
 
     private val _leftOpen = MutableStateFlow(prefs.getBoolean(LEFT_OPEN, false))
     /**
-     * A visit ended with the car unlocked (link lost before the lock): the next time the car is in
-     * range, smart unlock connects to lock it, whatever the rest says. Cleared by any lock.
+     * The car was unlocked (by smart unlock, or from the app) and not locked again since. The visit
+     * locks it on the way out, and the next time the car is in range smart unlock connects to lock
+     * it, whatever the rest says. Cleared by any lock.
      */
     val leftOpen: StateFlow<Boolean> = _leftOpen.asStateFlow()
 

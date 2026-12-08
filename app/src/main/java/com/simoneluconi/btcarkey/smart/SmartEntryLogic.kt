@@ -4,8 +4,9 @@ package com.simoneluconi.btcarkey.smart
  * The decisions of smart unlock, from the link's signal as the phone measures it. Pure logic, one
  * instance per arrival at the car:
  * - APPROACHING: unlock once the signal is stronger than [unlockDbm] (averaged over a few samples,
- *   BLE signal is noisy) and, if required, the phone is unlocked; give up after [approachTimeoutMs]
- *   (the car is near but the driver isn't coming: parked by the house);
+ *   BLE signal is noisy) and, if required, the phone is unlocked. A physical key doesn't tell the
+ *   phone, so once the phone has been that close, walking out past [lockDbm] locks anyway. Give up
+ *   after [approachTimeoutMs] only if the phone never got that close (parked by the house);
  * - UNLOCKED: lock once the signal is weaker than [lockDbm];
  * - LOCKED_NEARBY: just locked, the driver may come back (forgot something) without ever leaving
  *   Bluetooth range, so Android won't report a new arrival: for [returnWindowMs] coming close again
@@ -34,6 +35,8 @@ class SmartEntryLogic(
 
     private var lockedAt = 0L
     private var unlockedAt = 0L
+    /** The phone was within [unlockDbm] this visit: the driver may have opened the car with the key. */
+    private var reachedCar = false
     private val window = ArrayDeque<Int>()
 
     /**
@@ -49,7 +52,7 @@ class SmartEntryLogic(
 
     /** The time-based decisions alone, for when no signal sample comes (reads failing). */
     fun onTick(now: Long): Decision = when (phase) {
-        Phase.APPROACHING -> if (now - startedAt > approachTimeoutMs) Decision.GIVE_UP else Decision.NONE
+        Phase.APPROACHING -> if (!reachedCar && now - startedAt > approachTimeoutMs) Decision.GIVE_UP else Decision.NONE
         Phase.LOCKED_NEARBY -> if (now - lockedAt > returnWindowMs) Decision.GIVE_UP else Decision.NONE
         Phase.UNLOCKED -> Decision.NONE
     }
@@ -65,9 +68,17 @@ class SmartEntryLogic(
         window.addLast(if (rssi < 0) -rssi else rssi)
         if (window.size > WINDOW) window.removeFirst()
         val level = level
-        val close = level != null && level <= unlockDbm && (phoneUnlocked || !requirePhoneUnlocked)
+        val signalClose = level != null && level <= unlockDbm
+        if (signalClose) reachedCar = true
+        val close = signalClose && (phoneUnlocked || !requirePhoneUnlocked)
+        val walkedAway = reachedCar && level != null && level >= lockDbm
         return when (phase) {
-            Phase.APPROACHING, Phase.LOCKED_NEARBY -> if (close) Decision.UNLOCK else onTick(now)
+            Phase.APPROACHING -> when {
+                close -> Decision.UNLOCK
+                walkedAway -> Decision.LOCK
+                else -> onTick(now)
+            }
+            Phase.LOCKED_NEARBY -> if (close) Decision.UNLOCK else onTick(now)
             Phase.UNLOCKED -> if (level != null && level >= lockDbm) Decision.LOCK else Decision.NONE
         }
     }

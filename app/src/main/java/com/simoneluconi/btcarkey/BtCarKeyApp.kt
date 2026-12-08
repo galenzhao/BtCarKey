@@ -46,7 +46,14 @@ class BtCarKeyApp : Application() {
         SmartEntry.refresh(this)
         // A lock from the app also closes a car smart unlock may have left open
         scope.launch {
-            controller.results.collect { if (it.command == CarCommand.LOCK && it !is CommandResult.Failed) SmartEntry.onCarLocked(this@BtCarKeyApp) }
+            controller.results.collect {
+                if (it is CommandResult.Failed) return@collect
+                when (it.command) {
+                    CarCommand.LOCK -> SmartEntry.onCarLocked(this@BtCarKeyApp)
+                    CarCommand.UNLOCK -> SmartEntry.onOpened(this@BtCarKeyApp)
+                    else -> Unit
+                }
+            }
         }
         // Presence watching survives in the system, asking again is harmless and repairs a lost one
         smart.enabledSerial.value?.let(store::device)?.mac?.let { CompanionLink.startObserving(this, it) }

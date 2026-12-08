@@ -3,6 +3,7 @@ package com.simoneluconi.btcarkey.smart
 import android.content.Context
 import com.simoneluconi.btcarkey.BtCarKeyApp
 import com.simoneluconi.btcarkey.EventLog
+import com.simoneluconi.btcarkey.link.LinkState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -126,6 +127,27 @@ object SmartEntry {
     fun onRemoved(context: Context, serial: String, mac: String?) {
         val app = context.applicationContext as BtCarKeyApp
         if (app.smart.enabledSerial.value == serial) disable(context, mac)
+    }
+
+    /**
+     * An unlock succeeded, from the app's button or from smart unlock itself. The car is open, so
+     * the visit locks it when the phone walks away: the driver doesn't have to remember which
+     * unlock it was. A pause still means nothing automatic.
+     */
+    fun onOpened(context: Context) {
+        val app = context.applicationContext as BtCarKeyApp
+        val serial = app.smart.enabledSerial.value ?: return
+        if (app.smart.paused.value) return
+        val current = (app.controller.state.value as? LinkState.Ready)?.serial
+        if (current != serial && app.store.selected.value != serial) return
+        if (!app.smart.leftOpen.value) {
+            EventLog.log("Smart: unlocked from the app, locking when you walk away")
+            app.smart.setLeftOpen(true)
+        }
+        if (!SmartEntryService.running) {
+            app.smart.stopResting()
+            SmartEntryService.start(context, serial)
+        }
     }
 
     /** The car was locked (automatically or from the app): it is no longer possibly left open. */
