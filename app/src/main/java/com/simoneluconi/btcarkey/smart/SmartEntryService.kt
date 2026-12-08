@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 import com.simoneluconi.btcarkey.BtCarKeyApp
 import com.simoneluconi.btcarkey.EventLog
 import com.simoneluconi.btcarkey.R
+import com.simoneluconi.btcarkey.history.OpSource
 import com.simoneluconi.btcarkey.link.CommandResult
 import com.simoneluconi.btcarkey.link.LinkState
 import com.simoneluconi.btcarkey.protocol.CarCommand
@@ -46,6 +47,8 @@ class SmartEntryService : Service() {
     private val app get() = application as BtCarKeyApp
     /** The car's name while this visit has left it unlocked (unlocked, not locked yet). */
     private var leftOpen: String? = null
+    /** Serial of the car this visit is for, so a missed lock can be filed under it. */
+    private var visitSerial: String? = null
 
     /**
      * Keeps the CPU awake during a visit: with the screen off and the phone still, Android suspends
@@ -81,12 +84,14 @@ class SmartEntryService : Service() {
     }
 
     private suspend fun run(serial: String) {
+        visitSerial = serial
         val controller = app.controller
         val name = app.store.device(serial)?.name ?: serial
         // The controller connects to the selected box: smart unlock works for one car, so it selects it
         if (app.store.selected.value != serial) app.store.select(serial)
         wakeLock.acquire(WAKE_MS)
         controller.setSmartActive(true)
+        if (app.smart.voice.value) ComfortVoice.prepare(this)
         SmartEntry.setStatus(SmartStatus.Near(null, Phase.APPROACHING))
         val reached = withTimeoutOrNull(CONNECT_TIMEOUT_MS) {
             controller.state.first { (it is LinkState.Ready || it is LinkState.Problem) && it.serialOrNull() == serial }
@@ -187,6 +192,7 @@ class SmartEntryService : Service() {
                             // here: this visit can still lock, never unlock again
                             if (!returning) SmartEntry.onUnlocked(this)
                             notify(getString(R.string.smart_near_unlocked, name))
+                            voice(R.string.smart_speak_unlocked)
                         } else {
                             unlockFailedAt = now
                         }
@@ -196,13 +202,14 @@ class SmartEntryService : Service() {
                     EventLog.log("Smart: walking away (-${logic.level} dBm), locking")
                     if (!act(CarCommand.LOCK, HomeAction.LOCK)) {
                         EventLog.log("Smart: the lock failed")
-                        warnIfLeftOpen()
+                        warnIfLeftOpen(commandAlreadyRecorded = true)
                         return finish("lock failed", Rest.AFTER_VISIT)
                     }
                     logic.onLocked(now)
                     leftOpen = null
                     SmartEntry.onCarLocked(this)
                     if (app.smart.confirmLock.value) SmartNotifications.showLocked(this, name)
+                    voice(R.string.smart_speak_locked)
                     // The cooldown judges visits that unlocked; a lock that only closes a car left open isn't one
                     val nowSuspended = unlockedThisVisit && SmartEntry.onLocked(this)
                     if (nowSuspended || suspended) return finish("locked, suspended", Rest.AFTER_VISIT)
@@ -234,7 +241,7 @@ class SmartEntryService : Service() {
 
     /** Sends a command the way the driver configured it; true when the car took (or may have taken) it. */
     private suspend fun act(command: CarCommand, action: HomeAction): Boolean {
-        val result = app.controller.execute(command, app.settings.actionConfig(action))
+        val result = app.controller.execute(command, app.settings.actionConfig(action), OpSource.COMFORT)
         return result !is CommandResult.Failed
     }
 
@@ -242,13 +249,19 @@ class SmartEntryService : Service() {
      * The visit ends with the car unlocked (link lost before the lock threshold, a failed lock, or
      * Android reporting the car gone): with no link the lock can't be sent, so the driver is told.
      */
-    private fun warnIfLeftOpen() {
+    private fun warnIfLeftOpen(commandAlreadyRecorded: Boolean = false) {
         val name = leftOpen ?: return
         if (app.smart.leftOpen.value) return
+        if (!commandAlreadyRecorded) app.history.recordMissedComfortLock(visitSerial)
         EventLog.log("Smart: leaving $name unlocked, could not lock: locking it the next time it is in range")
         app.smart.setLeftOpen(true)
         SmartNotifications.showNotLocked(this, name, urgent = app.smart.confirmLock.value)
+        voice(R.string.smart_speak_not_locked)
         SmartEntry.onUsed(this)
+    }
+
+    private fun voice(text: Int) {
+        if (app.smart.voice.value) ComfortVoice.speak(this, getString(text))
     }
 
     private fun notify(text: String) {
@@ -276,6 +289,7 @@ class SmartEntryService : Service() {
             EventLog.log("Smart: done (car out of range)")
         }
         job = null
+        visitSerial = null
         scope.cancel()
         if (wakeLock.isHeld) wakeLock.release()
         running = false

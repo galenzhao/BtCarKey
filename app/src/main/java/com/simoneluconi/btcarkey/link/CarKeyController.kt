@@ -15,6 +15,8 @@ import android.text.format.DateFormat
 import androidx.core.content.ContextCompat
 import com.simoneluconi.btcarkey.EventLog
 import com.simoneluconi.btcarkey.auth.AuthOutcome
+import com.simoneluconi.btcarkey.history.OpSource
+import com.simoneluconi.btcarkey.history.OperationHistory
 import com.simoneluconi.btcarkey.auth.AuthStep
 import com.simoneluconi.btcarkey.auth.Serials
 import com.simoneluconi.btcarkey.keys.DeviceStore
@@ -75,7 +77,7 @@ import kotlin.math.min
  *   then the link runs at the low-power connection interval;
  * - on a problem the driver has to look at (wrong key...), nothing retries by itself.
  */
-class CarKeyController(private val context: Context, private val store: DeviceStore) {
+class CarKeyController(private val context: Context, private val store: DeviceStore, private val history: OperationHistory) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val scanner = BoxScanner(context)
     private val adapter: BluetoothAdapter? get() = context.getSystemService(BluetoothManager::class.java)?.adapter
@@ -552,22 +554,31 @@ class CarKeyController(private val context: Context, private val store: DeviceSt
 
     /** Runs a one-tap action the way the driver configured it (device command or remote button presses). */
     fun send(command: CarCommand, config: ActionConfig = ActionConfig()) {
-        if (_busy.value != null) return
+        if (_busy.value != null) {
+            history.record(CommandResult.Failed(command, "Another command is still running"), OpSource.MANUAL, target)
+            return
+        }
         scope.launch { execute(command, config) }
     }
 
     /**
      * Like [send], waiting for the outcome (smart unlock); the result also goes to [results]. A
      * command already running (a tap on the screen) is waited for first, up to [BUSY_WAIT_MS].
+     * [source] marks a comfort-entry lock or unlock in the operation history.
      */
-    suspend fun execute(command: CarCommand, config: ActionConfig = ActionConfig()): CommandResult {
+    suspend fun execute(command: CarCommand, config: ActionConfig = ActionConfig(), source: OpSource = OpSource.MANUAL): CommandResult {
         // The flow's value is null when free, so the wait itself must yield something non-null
         val free = withTimeoutOrNull(BUSY_WAIT_MS) { _busy.first { it == null }; true } ?: false
         if (!free) {
             EventLog.log("Command: $command dropped, ${_busy.value} still running")
-            return CommandResult.Failed(command, "Another command is still running")
+            return finish(CommandResult.Failed(command, "Another command is still running"), source)
         }
         val result = if (config.method == ActionConfig.Method.REMOTE) pressSequence(command, config) else sendNow(command)
+        return finish(result, source)
+    }
+
+    private suspend fun finish(result: CommandResult, source: OpSource): CommandResult {
+        history.record(result, source, target)
         _results.emit(result)
         return result
     }

@@ -167,6 +167,9 @@ fun SettingsScreen() {
         Card {
             SettingRow(title = stringResource(R.string.garage_title), icon = AppIcons.Car, onClick = { nav.navigate(Screen.Garage) })
             Hairline()
+            SettingRow(title = stringResource(R.string.history_title), subtitle = stringResource(R.string.history_menu), icon = AppIcons.List,
+                onClick = { nav.navigate(Screen.History) })
+            Hairline()
             SettingRow(title = stringResource(R.string.log_title), subtitle = stringResource(R.string.log_hint), icon = AppIcons.List,
                 onClick = { nav.navigate(Screen.Log) })
             Hairline()

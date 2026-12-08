@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import com.simoneluconi.btcarkey.history.OperationHistory
 import com.simoneluconi.btcarkey.keys.DeviceStore
 import com.simoneluconi.btcarkey.link.CarKeyController
 import com.simoneluconi.btcarkey.link.CommandResult
@@ -25,6 +26,8 @@ class BtCarKeyApp : Application() {
         private set
     lateinit var controller: CarKeyController
         private set
+    lateinit var history: OperationHistory
+        private set
     lateinit var smart: SmartEntrySettings
         private set
 
@@ -35,7 +38,8 @@ class BtCarKeyApp : Application() {
         store = DeviceStore(this)
         settings = AppSettings(this)
         smart = SmartEntrySettings(this)
-        controller = CarKeyController(this, store)
+        history = OperationHistory(this)
+        controller = CarKeyController(this, store, history)
         // Presence watching is tied to the address the box had when smart unlock was turned on
         store.onMacChanged = { serial, oldMac -> SmartEntry.onMacChanged(this, serial, oldMac) }
         store.onRemoved = { serial, mac -> SmartEntry.onRemoved(this, serial, mac) }

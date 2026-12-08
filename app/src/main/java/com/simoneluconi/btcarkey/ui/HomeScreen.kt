@@ -108,6 +108,7 @@ fun HomeScreen() {
             }
             QuickLink(AppIcons.Fob, stringResource(R.string.device_title), Modifier.weight(1f)) { nav.navigate(Screen.Device(device.serial)) }
         }
+        QuickLink(AppIcons.List, stringResource(R.string.history_title), Modifier.fillMaxWidth()) { nav.navigate(Screen.History) }
     }
 }
 

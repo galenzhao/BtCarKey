@@ -65,6 +65,7 @@ fun SmartScreen() {
     val requireUnlocked by app.smart.requirePhoneUnlocked.collectAsStateWithLifecycle()
     val cooldown by app.smart.cooldown.collectAsStateWithLifecycle()
     val confirmLock by app.smart.confirmLock.collectAsStateWithLifecycle()
+    val voice by app.smart.voice.collectAsStateWithLifecycle()
     val returnWindow by app.smart.returnWindowMin.collectAsStateWithLifecycle()
     val legacy by app.controller.legacyAutoLock.collectAsStateWithLifecycle()
     val device = devices.firstOrNull { it.serial == selected }
@@ -272,6 +273,13 @@ fun SmartScreen() {
                 subtitle = stringResource(R.string.smart_confirm_lock_hint),
                 icon = AppIcons.Lock,
                 trailing = { Toggle(confirmLock, app.smart::setConfirmLock) },
+            )
+            Hairline()
+            SettingRow(
+                title = stringResource(R.string.smart_voice),
+                subtitle = stringResource(R.string.smart_voice_hint),
+                icon = AppIcons.Speaker,
+                trailing = { Toggle(voice, app.smart::setVoice) },
             )
             Hairline()
             SettingRow(

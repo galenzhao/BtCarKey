@@ -66,6 +66,7 @@ sealed interface Screen {
     data object SmartCalibrate : Screen
     data object Calibrate : Screen
     data object Settings : Screen
+    data object History : Screen
     data object Log : Screen
 }
 
@@ -162,6 +163,7 @@ fun AppRoot(
                             Screen.SmartCalibrate -> SmartCalibrateScreen()
                             Screen.Calibrate -> CalibrateScreen()
                             Screen.Settings -> SettingsScreen()
+                            Screen.History -> HistoryScreen()
                             Screen.Log -> LogScreen()
                         }
                     }

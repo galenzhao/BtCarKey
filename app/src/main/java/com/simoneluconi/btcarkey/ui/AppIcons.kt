@@ -79,6 +79,7 @@ object AppIcons {
     val Card = icon("M4 6h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1z", "M8 10a3 3 0 0 1 0 4", "M11 8.5a6 6 0 0 1 0 7")
     val Plate = icon("M4 7h16a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z", "M7 12h10")
     val Info = icon(circle(12f, 12f, 9f), "M12 11v5", circle(12f, 8f, 0.4f))
+    val Speaker = icon("M4 9.5h3.2L12 5v14l-4.8-4.5H4z", "M15.5 9.2a3.6 3.6 0 0 1 0 5.6", "M17.6 6.6a7 7 0 0 1 0 10.8")
     val Warning = icon("M12 3.5L21.5 20h-19z", "M12 10v4.5", circle(12f, 17.2f, 0.4f))
     val Eye = icon("M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z", circle(12f, 12f, 3f))
     val Tool = icon("M14.5 6.5a4 4 0 0 0 5 5l-8 8a2.1 2.1 0 0 1-3-3z", "M14.5 6.5L17 4l3 3-2.5 2.5")

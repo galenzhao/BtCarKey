@@ -136,6 +136,15 @@ class SmartEntrySettings(context: Context) {
         _confirmLock.value = value
     }
 
+    private val _voice = MutableStateFlow(prefs.getBoolean(VOICE, true))
+    /** Speaks unlock, lock, and a missed lock. On by default: a pocket hides the vibration. */
+    val voice: StateFlow<Boolean> = _voice.asStateFlow()
+
+    fun setVoice(value: Boolean) {
+        prefs.edit { putBoolean(VOICE, value) }
+        _voice.value = value
+    }
+
     fun setRequirePhoneUnlocked(value: Boolean) {
         prefs.edit { putBoolean(REQUIRE_UNLOCKED, value) }
         _requirePhoneUnlocked.value = value
@@ -152,6 +161,7 @@ class SmartEntrySettings(context: Context) {
         const val PAUSED = "paused"
         const val LEFT_OPEN = "left_open"
         const val CONFIRM_LOCK = "confirm_lock"
+        const val VOICE = "voice"
         const val COOLDOWN = "cooldown"
         const val RETURN_WINDOW = "return_window_min"
         const val CYCLES = "cycles"
