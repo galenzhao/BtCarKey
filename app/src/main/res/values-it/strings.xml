@@ -71,7 +71,14 @@
     <string name="problem_not_supported">Box non supportato</string>
     <string name="problem_not_found">Box non trovato</string>
     <string name="problem_protocol">Problema di comunicazione</string>
-    <string name="problem_key_missing_detail">Il box è associato a una chiave che questo telefono non ha</string>
+    <string name="problem_key_missing_detail">Il box è già associato. Riprova e inserisci la password dell\'app ufficiale. L\'altro telefono resta associato.</string>
+    <string name="state_official_password">Password ufficiale</string>
+    <string name="state_official_password_detail">Questo box è già associato. Inserisci la password dell\'app ufficiale.</string>
+    <string name="official_password_title">Password dell\'app ufficiale</string>
+    <string name="official_password_detail">La chiave si calcola da questa password e si verifica col box. L\'altro telefono resta associato.</string>
+    <string name="official_password_hint">Password</string>
+    <string name="official_password_wrong">Questa password non corrisponde a questo box</string>
+    <string name="official_password_verify">Verifica</string>
     <string name="problem_key_rejected_detail">Il box ha rifiutato la chiave salvata</string>
     <string name="problem_pairing_detail">Il box ha rifiutato la nuova chiave</string>
     <string name="problem_not_supported_detail">Il dispositivo a questo indirizzo non parla il protocollo del box</string>

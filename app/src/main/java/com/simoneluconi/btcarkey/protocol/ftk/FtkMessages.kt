@@ -1,6 +1,7 @@
 package com.simoneluconi.btcarkey.protocol.ftk
 
 import com.simoneluconi.btcarkey.protocol.AutoLockConfig
+import com.simoneluconi.btcarkey.auth.Serials
 import com.simoneluconi.btcarkey.protocol.BoxStatus
 import com.simoneluconi.btcarkey.protocol.DeviceInfo
 import com.simoneluconi.btcarkey.protocol.toHex
@@ -66,6 +67,21 @@ object DeviceKeyCrypto {
         val cipher = Cipher.getInstance("AES/ECB/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(deviceKey, "AES"))
         return cipher.doFinal(challenge)
+    }
+
+    /**
+     * The key the official redriverbear app stores on a box:
+     * AES-128-ECB(key = password UTF-8, plaintext = "AA:BB:CC:DD:EE:FF"), each side
+     * truncated or zero-padded to 16 bytes. A 17-character serial keeps its first 16 characters.
+     */
+    fun officialKey(password: String, serial: String): ByteArray {
+        val serialText = (Serials.normalize(serial) ?: serial).toByteArray(Charsets.UTF_8)
+        val passwordBytes = password.toByteArray(Charsets.UTF_8)
+        val key = ByteArray(KEY_SIZE)
+        val plain = ByteArray(KEY_SIZE)
+        passwordBytes.copyInto(key, endIndex = minOf(passwordBytes.size, KEY_SIZE))
+        serialText.copyInto(plain, endIndex = minOf(serialText.size, KEY_SIZE))
+        return answerChallenge(key, plain)
     }
 
     /** A fresh key for a new pairing: any 16 bytes work, the box just stores them. */

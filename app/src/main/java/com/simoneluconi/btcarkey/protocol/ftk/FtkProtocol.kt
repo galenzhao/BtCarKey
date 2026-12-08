@@ -69,6 +69,9 @@ class FtkSession(
 
     override suspend fun authenticate(): AuthOutcome = authenticator(context.pairingAllowed).authenticate()
 
+    override suspend fun verifyOfficialPassword(password: String): AuthOutcome =
+        authenticator(context.pairingAllowed).verifyOfficialPassword(password)
+
     override suspend fun repair(): AuthOutcome = authenticator { true }.repair()
 
     /** Clock, time zone and language to the box, like the vendor app; the answer may carry the status. */

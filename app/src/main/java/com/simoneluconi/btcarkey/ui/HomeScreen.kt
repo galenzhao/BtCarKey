@@ -159,7 +159,7 @@ private fun StatusCard(state: LinkState, status: BoxStatus) {
     val app = nav.app
     val tone = when (state) {
         is LinkState.Ready -> colors.good
-        is LinkState.Problem, LinkState.BluetoothOff, LinkState.NeedsPermission -> colors.warn
+        is LinkState.Problem, is LinkState.NeedsPassword, LinkState.BluetoothOff, LinkState.NeedsPermission -> colors.warn
         else -> colors.accent
     }
     val toneAnimated by animateColorAsState(tone, tween(300), label = "tone")
@@ -169,7 +169,7 @@ private fun StatusCard(state: LinkState, status: BoxStatus) {
                 when (state) {
                     is LinkState.Locating, is LinkState.Connecting, is LinkState.Authenticating -> Spinner(toneAnimated, 24.dp)
                     is LinkState.Ready -> Icon(AppIcons.Check, toneAnimated)
-                    is LinkState.Problem, LinkState.BluetoothOff, LinkState.NeedsPermission -> Icon(AppIcons.Warning, toneAnimated)
+                    is LinkState.Problem, is LinkState.NeedsPassword, LinkState.BluetoothOff, LinkState.NeedsPermission -> Icon(AppIcons.Warning, toneAnimated)
                     else -> Icon(AppIcons.Bluetooth, toneAnimated)
                 }
             }
@@ -236,7 +236,7 @@ private fun Steps(state: LinkState) {
     val current = when (state) {
         is LinkState.Locating -> 0
         is LinkState.Connecting -> 1
-        is LinkState.Authenticating -> 2
+        is LinkState.Authenticating, is LinkState.NeedsPassword -> 2
         is LinkState.Ready -> 4
         else -> -1
     }
@@ -269,6 +269,7 @@ private fun stateTitle(state: LinkState): String = stringResource(
         is LinkState.Locating -> R.string.state_locating
         is LinkState.Connecting -> if (state.waiting) R.string.state_waiting else R.string.state_connecting
         is LinkState.Authenticating -> R.string.state_authenticating
+        is LinkState.NeedsPassword -> R.string.state_official_password
         is LinkState.Ready -> R.string.state_ready
         is LinkState.Problem -> when (state.kind) {
             ProblemKind.KEY_MISSING -> R.string.problem_key_missing
@@ -284,6 +285,7 @@ private fun stateTitle(state: LinkState): String = stringResource(
 @Composable
 private fun stateDetail(state: LinkState): String = when (state) {
     is LinkState.Connecting -> stringResource(if (state.waiting) R.string.state_waiting_detail else R.string.state_connecting_detail)
+    is LinkState.NeedsPassword -> stringResource(R.string.state_official_password_detail)
     is LinkState.Authenticating -> stringResource(
         when (state.step) {
             AuthStep.HELLO -> R.string.auth_hello

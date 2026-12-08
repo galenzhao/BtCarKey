@@ -28,6 +28,12 @@ sealed interface LinkState {
 
     data class Authenticating(val serial: String, val step: AuthStep) : LinkState
 
+    /**
+     * Connected to a box that already has a key. Waiting for the official app's password;
+     * the link stays up so the password can be checked without unbinding.
+     */
+    data class NeedsPassword(val serial: String, val wrongPassword: Boolean = false) : LinkState
+
     /** Authenticated: commands can be sent. [newPairing] when this connection set a new key. */
     data class Ready(val serial: String, val info: DeviceInfo, val newPairing: Boolean, val protocol: KeyProtocol) : LinkState
 

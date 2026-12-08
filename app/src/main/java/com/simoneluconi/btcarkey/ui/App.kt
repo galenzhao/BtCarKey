@@ -36,6 +36,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -49,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.simoneluconi.btcarkey.BtCarKeyApp
 import com.simoneluconi.btcarkey.R
+import com.simoneluconi.btcarkey.link.LinkState
 import com.simoneluconi.btcarkey.ui.theme.AppTheme
 import com.simoneluconi.btcarkey.ui.theme.LocalAppColors
 import kotlinx.coroutines.delay
@@ -165,8 +167,39 @@ fun AppRoot(
                     }
                 }
                 MessageBanner(message, Modifier.align(Alignment.BottomCenter)) { message = null }
+                OfficialPasswordDialog(app)
             }
         }
+    }
+}
+
+@Composable
+private fun OfficialPasswordDialog(app: BtCarKeyApp) {
+    val link by app.controller.state.collectAsStateWithLifecycle()
+    val asking = link as? LinkState.NeedsPassword
+    if (asking != null) OfficialPasswordPrompt(app, asking)
+}
+
+@Composable
+private fun OfficialPasswordPrompt(app: BtCarKeyApp, asking: LinkState.NeedsPassword) {
+    var password by rememberSaveable(asking.serial) { mutableStateOf("") }
+    AppDialog(
+        title = stringResource(R.string.official_password_title),
+        onDismiss = { app.controller.cancelOfficialPassword() },
+        buttons = {
+            PillButton(stringResource(R.string.cancel)) { app.controller.cancelOfficialPassword() }
+            PillButton(
+                stringResource(R.string.official_password_verify),
+                style = ButtonStyle.PRIMARY,
+                enabled = password.isNotEmpty(),
+            ) { app.controller.submitOfficialPassword(password) }
+        },
+    ) {
+        Label(stringResource(R.string.official_password_detail), color = LocalAppColors.current.text2)
+        if (asking.wrongPassword) {
+            Label(stringResource(R.string.official_password_wrong), color = LocalAppColors.current.bad)
+        }
+        TextInput(password, { password = it }, stringResource(R.string.official_password_hint), password = true)
     }
 }
 

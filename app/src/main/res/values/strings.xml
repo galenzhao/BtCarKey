@@ -73,7 +73,14 @@
     <string name="problem_not_supported">Not a supported box</string>
     <string name="problem_not_found">Box not found</string>
     <string name="problem_protocol">Communication problem</string>
-    <string name="problem_key_missing_detail">The box is paired with a key this phone doesn\'t have</string>
+    <string name="problem_key_missing_detail">The box is already paired. Retry and enter the official app password. That does not unbind the other phone.</string>
+    <string name="state_official_password">Official password</string>
+    <string name="state_official_password_detail">This box is already paired. Enter the password from the official app.</string>
+    <string name="official_password_title">Official app password</string>
+    <string name="official_password_detail">The key is calculated from this password and checked with the box. The other phone stays paired.</string>
+    <string name="official_password_hint">Password</string>
+    <string name="official_password_wrong">That password does not match this box</string>
+    <string name="official_password_verify">Check</string>
     <string name="problem_key_rejected_detail">The box refused the stored key</string>
     <string name="problem_pairing_detail">The box refused the new key</string>
     <string name="problem_not_supported_detail">The device at this address doesn\'t speak the box\'s protocol</string>

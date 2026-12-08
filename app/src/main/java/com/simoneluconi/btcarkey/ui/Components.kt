@@ -64,6 +64,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -430,6 +433,7 @@ fun TextInput(
     placeholder: String,
     modifier: Modifier = Modifier,
     mono: Boolean = false,
+    password: Boolean = false,
     keyboard: KeyboardOptions = KeyboardOptions.Default,
 ) {
     val colors = LocalAppColors.current
@@ -437,7 +441,8 @@ fun TextInput(
         value = value,
         onValueChange = onChange,
         singleLine = true,
-        keyboardOptions = keyboard,
+        visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
+        keyboardOptions = if (password) KeyboardOptions(keyboardType = KeyboardType.Password) else keyboard,
         cursorBrush = SolidColor(colors.accent),
         textStyle = BaseText.copy(color = colors.text, fontSize = 17.sp,
             fontFamily = if (mono) FontFamily.Monospace else BaseText.fontFamily),

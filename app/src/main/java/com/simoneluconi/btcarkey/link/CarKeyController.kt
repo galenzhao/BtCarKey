@@ -15,6 +15,7 @@ import android.text.format.DateFormat
 import androidx.core.content.ContextCompat
 import com.simoneluconi.btcarkey.EventLog
 import com.simoneluconi.btcarkey.auth.AuthOutcome
+import com.simoneluconi.btcarkey.auth.AuthStep
 import com.simoneluconi.btcarkey.auth.Serials
 import com.simoneluconi.btcarkey.keys.DeviceStore
 import com.simoneluconi.btcarkey.keys.SavedDevice
@@ -162,6 +163,7 @@ class CarKeyController(private val context: Context, private val store: DeviceSt
     fun isLinkedTo(serial: String): Boolean = when (val s = _state.value) {
         is LinkState.Ready -> s.serial == serial
         is LinkState.Authenticating -> s.serial == serial
+        is LinkState.NeedsPassword -> s.serial == serial
         else -> false
     }
 
@@ -503,8 +505,10 @@ class CarKeyController(private val context: Context, private val store: DeviceSt
                     }
                 }
             }
-            is AuthOutcome.MissingKey ->
-                stopWithProblem(serial, ProblemKind.KEY_MISSING, "The device is paired with a key this phone doesn't have")
+            is AuthOutcome.MissingKey -> {
+                EventLog.log("Box is paired; waiting for the official app password")
+                _state.value = LinkState.NeedsPassword(serial)
+            }
             is AuthOutcome.Rejected ->
                 stopWithProblem(serial, ProblemKind.KEY_REJECTED, "The device refused the stored key (${outcome.reason})")
             is AuthOutcome.PairingFailed ->
@@ -645,6 +649,38 @@ class CarKeyController(private val context: Context, private val store: DeviceSt
 
     suspend fun writeAutoLock(config: AutoLockConfig): Result<Unit> =
         withSession { it.writeAutoLock(config) }.onSuccess { _legacyAutoLock.value = config }
+
+    /** Checks [password] against the connected, already-paired box and saves the key only if it matches. */
+    fun submitOfficialPassword(password: String) {
+        val waiting = _state.value as? LinkState.NeedsPassword ?: return
+        val m = manager ?: return
+        val s = session ?: return
+        val protocol = protocolOf(store.device(waiting.serial) ?: return) ?: return
+        authJob?.cancel()
+        authJob = scope.launch {
+            _state.value = LinkState.Authenticating(waiting.serial, AuthStep.VERIFYING)
+            val outcome = try {
+                s.verifyOfficialPassword(password)
+            } catch (e: IOException) {
+                AuthOutcome.Failed(null, e.message ?: e.javaClass.simpleName)
+            }
+            if (m !== manager) return@launch
+            if (outcome is AuthOutcome.Rejected) {
+                EventLog.log("Official password refused (${outcome.reason})")
+                _state.value = LinkState.NeedsPassword(waiting.serial, wrongPassword = true)
+            } else {
+                onAuthOutcome(m, waiting.serial, protocol, outcome)
+            }
+        }
+    }
+
+    /** Gives up on the password prompt and drops the link. The box's key is left as it was. */
+    fun cancelOfficialPassword() {
+        val serial = (_state.value as? LinkState.NeedsPassword)?.serial
+            ?: (_state.value as? LinkState.Authenticating)?.serial
+            ?: return
+        stopWithProblem(serial, ProblemKind.KEY_MISSING, "The device is paired with a key this phone doesn't have")
+    }
 
     /** Clears the device's key and sets a new random one: every other phone's key stops working. */
     suspend fun repair(): Result<Unit> {

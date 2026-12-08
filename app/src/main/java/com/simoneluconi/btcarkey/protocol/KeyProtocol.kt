@@ -123,6 +123,13 @@ interface ProtocolSession {
     /** Proves a stored key, or pairs a new one when the device has none. */
     suspend fun authenticate(): AuthOutcome
 
+    /**
+     * Proves the key the official app derived from [password], and saves it when the device accepts.
+     * Leaves an existing pairing in place when the password is wrong.
+     */
+    suspend fun verifyOfficialPassword(password: String): AuthOutcome =
+        throw UnsupportedFeatureException("official app password")
+
     /** Clears the device's key and sets a new one ([Feature.REPAIR]). */
     suspend fun repair(): AuthOutcome = throw UnsupportedFeatureException("re-pairing")
 

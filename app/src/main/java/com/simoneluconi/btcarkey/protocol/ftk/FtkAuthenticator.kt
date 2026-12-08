@@ -60,6 +60,47 @@ class FtkAuthenticator(
     }
 
     /**
+     * The box already has the official app's key. Derive that key from [password] and the serial,
+     * prove it with VERIFY_DEVICE_KEY, and save it only when the box accepts it. Does not UNBIND.
+     * The advertised serial and the one AUTH reports can differ by byte order, so each spelling is tried.
+     */
+    suspend fun verifyOfficialPassword(password: String): AuthOutcome {
+        var info = hello() ?: return AuthOutcome.Failed(null, "AUTH answer unreadable")
+        if (!info.isBound) return AuthOutcome.Failed(info.toDeviceInfo(), "the box has no key")
+        val spellings = officialSerials(info.serial)
+        var lastCode = -1L
+        for ((index, spelling) in spellings.withIndex()) {
+            if (index > 0) {
+                info = hello() ?: return AuthOutcome.Failed(null, "AUTH answer unreadable")
+                if (!info.isBound) return AuthOutcome.Failed(info.toDeviceInfo(), "the box has no key")
+            }
+            onStep(AuthStep.VERIFYING)
+            val key = DeviceKeyCrypto.officialKey(password, spelling)
+            log("Auth: verifying official password as ${KeyFingerprint.of(key)}")
+            val answer = channel.request(Cmd.AUTH, AuthKey.VERIFY_DEVICE_KEY, DeviceKeyCrypto.answerChallenge(key, info.challenge))
+            lastCode = answer.errorCode
+            if (lastCode == ResultCode.OK) {
+                vault.confirm(serial, key)
+                log("Auth: verified")
+                return AuthOutcome.Verified(info.toDeviceInfo(), usedPendingKey = false)
+            }
+            log("Auth: official password refused (${ResultCode.describe(lastCode)})")
+        }
+        return AuthOutcome.Rejected(info.toDeviceInfo(), ResultCode.describe(lastCode))
+    }
+
+    private fun officialSerials(reported: String): List<String> {
+        val spellings = linkedSetOf<String>()
+        Serials.normalize(serial)?.let { spellings += it }
+        Serials.normalize(reported)?.let { normalized ->
+            spellings += normalized
+            spellings += normalized.split(":").reversed().joinToString(":")
+        }
+        if (spellings.isEmpty()) spellings += reported
+        return spellings.toList()
+    }
+
+    /**
      * Re-pairing from an authenticated session: UNBIND clears the box's key, then a new key is set.
      * The old key stays in the vault as a backup until the new one is confirmed.
      */

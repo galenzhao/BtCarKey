@@ -90,6 +90,34 @@ class FtkAuthenticatorTest {
     }
 
     @Test
+    fun `official password derives the documented key`() {
+        val key = DeviceKeyCrypto.officialKey("password", "aa:bb:cc:dd:ee:ff")
+        assertArrayEquals(byteArrayOf(
+            0xa6.toByte(), 0x74, 0xb4.toByte(), 0xbc.toByte(), 0x48, 0x4e, 0xcb.toByte(), 0x84.toByte(),
+            0x13, 0xad.toByte(), 0x46, 0x34, 0xfd.toByte(), 0x1f, 0x40, 0x65,
+        ), key)
+    }
+
+    @Test
+    fun `official password opens a bound box and saves the key`() = runTest {
+        val key = DeviceKeyCrypto.officialKey("secret", serial)
+        box.deviceKey = key
+        val outcome = authenticator().verifyOfficialPassword("secret")
+        assertTrue(outcome is AuthOutcome.Verified)
+        assertArrayEquals(key, vault.active)
+        assertTrue(box.authenticated)
+    }
+
+    @Test
+    fun `wrong official password is refused and saves nothing`() = runTest {
+        box.deviceKey = ByteArray(16) { 1 }
+        val outcome = authenticator().verifyOfficialPassword("nope")
+        assertTrue(outcome is AuthOutcome.Rejected)
+        assertNull(vault.active)
+        assertFalse(box.authenticated)
+    }
+
+    @Test
     fun `unbound box not chosen by the driver is left alone`() = runTest {
         val outcome = authenticator(allowPairing = false).authenticate()
         assertTrue(outcome is AuthOutcome.PairingNotAllowed)

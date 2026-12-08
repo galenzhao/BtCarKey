@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="problem_key_missing_detail">这个盒子已经配对过。点重试，再输入官方 App 的密码。不会解绑另一台手机。</string>
+    <string name="state_official_password">官方密码</string>
+    <string name="state_official_password_detail">这个盒子已经配对过。输入官方 App 的密码。</string>
+    <string name="official_password_title">官方 App 的密码</string>
+    <string name="official_password_detail">手机会用这个密码算出钥匙，再向盒子验证。另一台手机保持配对。</string>
+    <string name="official_password_hint">密码</string>
+    <string name="official_password_wrong">这个密码和盒子对不上</string>
+    <string name="official_password_verify">验证</string>
+</resources>
