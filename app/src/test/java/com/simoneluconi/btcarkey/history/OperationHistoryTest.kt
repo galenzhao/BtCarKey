@@ -51,4 +51,19 @@ class OperationHistoryTest {
         assertEquals("", comfort.serial)
         assertEquals(OpOutcome.UNCONFIRMED, comfort.outcome)
     }
+
+    @Test
+    fun `a system range report sits in the same list and round-trips`() {
+        val appeared = OperationHistory.presence("F4:3E:C0:50:F1:EA", appeared = true, OpWhy.STARTED, 20)
+        val left = OperationHistory.presence("F4:3E:C0:50:F1:EA", appeared = false, OpWhy.ENDED, 21)
+        assertEquals(appeared, OperationHistory.decode(OperationHistory.encode(appeared)))
+        assertEquals(left, OperationHistory.decode(OperationHistory.encode(left)))
+        assertEquals(OpAction.APPEARED, appeared.action)
+        assertEquals(OpAction.LEFT, left.action)
+        assertEquals(OpSource.SYSTEM, appeared.source)
+        assertEquals(OpOutcome.NOTED, left.outcome)
+        val list = OperationHistory.accept(listOf(appeared), left)
+        assertEquals(left, list.first())
+        assertEquals(appeared, list.last())
+    }
 }

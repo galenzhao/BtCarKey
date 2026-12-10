@@ -99,14 +99,17 @@ fun HistoryScreen() {
 @Composable
 private fun HistoryRow(record: OpRecord, name: String?, time: DateTimeFormatter) {
     val colors = LocalAppColors.current
+    val noted = record.outcome == OpOutcome.NOTED
     val resultColor = when (record.outcome) {
         OpOutcome.DONE -> colors.good
         OpOutcome.UNCONFIRMED -> colors.warn
         OpOutcome.FAILED -> colors.bad
+        OpOutcome.NOTED -> colors.text2
     }
     val whenText = Instant.ofEpochMilli(record.at).atZone(ZoneId.systemDefault()).format(time)
-    val who = stringResource(if (record.source == OpSource.COMFORT) R.string.history_source_comfort else R.string.history_source_manual)
+    val who = stringResource(sourceText(record.source))
     val where = if (name.isNullOrBlank()) who else "$who · $name"
+    val trailing = if (noted) stringResource(presenceText(record.why)) else stringResource(outcomeText(record.outcome))
     Card(padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(40.dp).clip(CircleShape).background(colors.surface2), contentAlignment = Alignment.Center) {
@@ -116,10 +119,10 @@ private fun HistoryRow(record: OpRecord, name: String?, time: DateTimeFormatter)
             Column(Modifier.weight(1f)) {
                 Label(stringResource(actionTitle(record.action)), weight = FontWeight.Bold, maxLines = 1)
                 Label("$where · $whenText", size = 13.sp, color = colors.text2, maxLines = 1)
-                record.why?.let { Label(stringResource(whyText(it)), size = 13.sp, color = resultColor, maxLines = 2) }
+                if (!noted) record.why?.let { Label(stringResource(whyText(it)), size = 13.sp, color = resultColor, maxLines = 2) }
             }
             Spacer(Modifier.width(10.dp))
-            Label(stringResource(outcomeText(record.outcome)), color = resultColor, weight = FontWeight.Bold, maxLines = 1)
+            Label(trailing, color = resultColor, weight = FontWeight.Bold, maxLines = 1)
         }
     }
 }
@@ -127,17 +130,38 @@ private fun HistoryRow(record: OpRecord, name: String?, time: DateTimeFormatter)
 private fun actionIcon(action: OpAction): ImageVector = when (action) {
     OpAction.UNLOCK -> AppIcons.Unlock
     OpAction.LOCK -> AppIcons.Lock
+    OpAction.APPEARED -> AppIcons.Arrive
+    OpAction.LEFT -> AppIcons.Leave
 }
 
 private fun actionTitle(action: OpAction): Int = when (action) {
     OpAction.UNLOCK -> R.string.action_unlock
     OpAction.LOCK -> R.string.action_lock
+    OpAction.APPEARED -> R.string.history_appeared
+    OpAction.LEFT -> R.string.history_left
+}
+
+private fun sourceText(source: OpSource): Int = when (source) {
+    OpSource.MANUAL -> R.string.history_source_manual
+    OpSource.COMFORT -> R.string.history_source_comfort
+    OpSource.SYSTEM -> R.string.history_source_system
 }
 
 private fun outcomeText(outcome: OpOutcome): Int = when (outcome) {
     OpOutcome.DONE -> R.string.history_result_done
     OpOutcome.UNCONFIRMED -> R.string.history_result_unconfirmed
     OpOutcome.FAILED -> R.string.history_result_failed
+    OpOutcome.NOTED -> R.string.history_source_system
+}
+
+private fun presenceText(why: OpWhy?): Int = when (why) {
+    OpWhy.STARTED -> R.string.history_presence_started
+    OpWhy.ENDED -> R.string.history_presence_ended
+    OpWhy.STILL_RESTING -> R.string.history_presence_resting
+    OpWhy.STILL_OPEN -> R.string.history_presence_still_open
+    OpWhy.PAUSED -> R.string.history_presence_paused
+    OpWhy.SUSPENDED -> R.string.history_presence_suspended
+    else -> R.string.history_source_system
 }
 
 private fun whyText(why: OpWhy): Int = when (why) {
@@ -146,4 +170,5 @@ private fun whyText(why: OpWhy): Int = when (why) {
     OpWhy.DISCONNECTED -> R.string.history_why_disconnected
     OpWhy.REFUSED -> R.string.history_why_refused
     OpWhy.LINK_LOST -> R.string.history_why_link_lost
+    else -> presenceText(why)
 }

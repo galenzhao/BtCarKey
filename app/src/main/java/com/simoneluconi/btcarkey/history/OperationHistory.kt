@@ -8,19 +8,25 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** Who asked for the lock or unlock. */
-enum class OpSource { MANUAL, COMFORT }
+/** Who asked for the lock or unlock, or the system reporting range. */
+enum class OpSource { MANUAL, COMFORT, SYSTEM }
 
-enum class OpAction { UNLOCK, LOCK }
+enum class OpAction { UNLOCK, LOCK, APPEARED, LEFT }
 
-enum class OpOutcome { DONE, UNCONFIRMED, FAILED }
-
-/** Why a lock or unlock failed, when the phone knows. */
-enum class OpWhy { BUSY, NOT_CONNECTED, DISCONNECTED, REFUSED, LINK_LOST }
+enum class OpOutcome { DONE, UNCONFIRMED, FAILED, NOTED }
 
 /**
- * One lock or unlock this phone carried out, kept so it can be read later.
- * The diagnostic log is a different record.
+ * Why a lock or unlock failed, or what the app did with a system range report.
+ * The last six apply only to [OpAction.APPEARED] and [OpAction.LEFT].
+ */
+enum class OpWhy {
+    BUSY, NOT_CONNECTED, DISCONNECTED, REFUSED, LINK_LOST,
+    STARTED, ENDED, STILL_RESTING, STILL_OPEN, PAUSED, SUSPENDED,
+}
+
+/**
+ * One lock or unlock this phone carried out, or one system report that the car
+ * came into range or left it. The diagnostic log is a different record.
  */
 data class OpRecord(
     val at: Long,
@@ -32,8 +38,10 @@ data class OpRecord(
 )
 
 /**
- * Unlock, lock, and comfort-entry results, newest first. Comfort entry here is the phone's
- * smart unlock: the box's own distance lock never reports each action.
+ * Unlock, lock, comfort-entry results, and the system's in-range and out-of-range
+ * reports, newest first. Comfort entry here is the phone's smart unlock: the box's
+ * own distance lock never reports each action. Reports while the phone is already
+ * linked stay out: the system repeats those and they are not a real arrival or departure.
  */
 class OperationHistory(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -50,6 +58,14 @@ class OperationHistory(context: Context) {
     /** Comfort entry meant to lock, and the link was already gone, so no command was sent. */
     fun recordMissedComfortLock(serial: String?) {
         add(OpRecord(System.currentTimeMillis(), OpAction.LOCK, OpSource.COMFORT, OpOutcome.FAILED, serial.orEmpty(), OpWhy.LINK_LOST))
+    }
+
+    /**
+     * The system told the app the car came into range or left it, and the app did not
+     * ignore the report. [note] is what the app did with it.
+     */
+    fun recordPresence(serial: String, appeared: Boolean, note: OpWhy) {
+        add(presence(serial, appeared, note, System.currentTimeMillis()))
     }
 
     fun clear() {
@@ -94,6 +110,10 @@ class OperationHistory(context: Context) {
             val why = parts[5].takeIf { it.isNotEmpty() }?.let { enumOrNull<OpWhy>(it) ?: return null }
             return OpRecord(at, action, source, outcome, parts[4], why)
         }
+
+        /** A system range report, in the same list as unlock and lock. */
+        fun presence(serial: String, appeared: Boolean, note: OpWhy, at: Long): OpRecord =
+            OpRecord(at, if (appeared) OpAction.APPEARED else OpAction.LEFT, OpSource.SYSTEM, OpOutcome.NOTED, serial, note)
 
         /** Unlock and lock only; null for every other command. */
         fun from(result: CommandResult, source: OpSource, serial: String?, at: Long): OpRecord? {
