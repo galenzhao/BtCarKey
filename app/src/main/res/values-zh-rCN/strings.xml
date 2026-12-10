@@ -367,6 +367,22 @@
     <string name="log_share">分享日志</string>
     <string name="log_clear">清屏</string>
 
+    <!-- Shortcuts: status bar tiles and the home widget, one command at a time -->
+    <string name="shortcut_title">不打开 App</string>
+    <string name="shortcut_tiles">添加到状态栏</string>
+    <string name="shortcut_tiles_hint">下拉状态栏点一下。只为这一次连接。</string>
+    <string name="shortcut_tiles_added">已添加。少了的话，编辑状态栏就能找到。</string>
+    <string name="shortcut_tiles_manual">编辑状态栏，加上 BtCarKey 的开锁和锁车。</string>
+    <string name="shortcut_widget">添加到桌面</string>
+    <string name="shortcut_widget_hint">显示当前车子，以及开锁和锁车。</string>
+    <string name="shortcut_widget_label">开锁和锁车</string>
+    <string name="shortcut_widget_manual">长按桌面，添加 BtCarKey 小组件。</string>
+    <string name="shortcut_connecting">正在连接 %1$s</string>
+    <string name="shortcut_no_car">还没有车子</string>
+    <string name="widget_description">给当前车子开锁和锁车</string>
+    <string name="shortcut_channel">快捷操作</string>
+    <string name="shortcut_channel_result">快捷操作的结果</string>
+
     <!-- Notification -->
     <string name="notif_channel">后台连接</string>
     <string name="notif_channel_description">App 保持和车子连接时显示</string>

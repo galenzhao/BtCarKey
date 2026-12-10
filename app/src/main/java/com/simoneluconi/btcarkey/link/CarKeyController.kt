@@ -73,7 +73,8 @@ import kotlin.math.min
  * - after a link loss the Nordic library reconnects the same way, and the session authenticates again;
  * - no polling: status is read once per connection and from the device's reports;
  * - [GRACE_MS] after the app leaves the screen, the connection is closed, unless the driver asked
- *   to stay connected (comfort entry needs the link: the device measures the phone's signal on it);
+ *   to stay connected (comfort entry needs the link: the device measures the phone's signal on it),
+ *   or a status-bar or home-screen shortcut is in the middle of one command;
  *   then the link runs at the low-power connection interval;
  * - on a problem the driver has to look at (wrong key...), nothing retries by itself.
  */
@@ -112,10 +113,15 @@ class CarKeyController(private val context: Context, private val store: DeviceSt
     private var keepAlive = false
     /** Smart unlock is working near the car (SmartEntryService runs meanwhile). */
     private var smartActive = false
+    /**
+     * How many shortcut commands are holding the link. More than one when a second tap starts a
+     * service before the previous one has released.
+     */
+    private var commandBursts = 0
     /** Disconnected on purpose while the system looks for the device (it doesn't advertise while connected). */
     private var paused = false
     /** Whether a connection is wanted at all. */
-    private val wanted: Boolean get() = (foreground || keepAlive || smartActive) && !paused
+    private val wanted: Boolean get() = (foreground || keepAlive || smartActive || commandBursts > 0) && !paused
     private var connectJob: Job? = null
     private var authJob: Job? = null
     private var stopJob: Job? = null
@@ -187,7 +193,7 @@ class CarKeyController(private val context: Context, private val store: DeviceSt
     fun onBackground() {
         foreground = false
         stopJob?.cancel()
-        if (keepAlive || smartActive) {
+        if (keepAlive || smartActive || commandBursts > 0) {
             manager?.setLowPower(true)
             return
         }
@@ -212,6 +218,29 @@ class CarKeyController(private val context: Context, private val store: DeviceSt
             if (!foreground) manager?.setLowPower(true)
         } else if (!foreground) {
             onBackground()
+        }
+    }
+
+    /**
+     * Holds the link for one shortcut command. Released in pairs. The link drops when the last
+     * hold goes, and only if the screen, Stay connected and smart unlock don't need it: a shortcut
+     * must not fall through to the low-power wait.
+     */
+    fun acquireCommandBurst() {
+        if (commandBursts++ > 0) return
+        stopJob?.cancel()
+        if (!waitsForDriver()) start()
+        if (!foreground) manager?.setLowPower(true)
+    }
+
+    /** Pairs with [acquireCommandBurst]. */
+    fun releaseCommandBurst() {
+        if (commandBursts == 0) return
+        if (--commandBursts > 0) return
+        if (!wanted) {
+            EventLog.log("Shortcut done, disconnecting")
+            teardown()
+            _state.value = LinkState.Idle
         }
     }
 

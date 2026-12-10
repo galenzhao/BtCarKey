@@ -1,6 +1,12 @@
 package com.simoneluconi.btcarkey.ui
 
+import android.annotation.SuppressLint
+import android.app.StatusBarManager
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Intent
+import android.graphics.drawable.Icon
+import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -42,7 +48,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.simoneluconi.btcarkey.BuildConfig
 import com.simoneluconi.btcarkey.EventLog
 import com.simoneluconi.btcarkey.R
+import com.simoneluconi.btcarkey.link.CarKeyWidget
 import com.simoneluconi.btcarkey.link.KeepConnectedService
+import com.simoneluconi.btcarkey.link.LockTileService
+import com.simoneluconi.btcarkey.link.UnlockTileService
 import com.simoneluconi.btcarkey.settings.Accent
 import com.simoneluconi.btcarkey.settings.ActionConfig
 import com.simoneluconi.btcarkey.settings.HomeAction
@@ -66,6 +75,46 @@ fun SettingsScreen() {
     val keepConnected by settings.keepConnected.collectAsStateWithLifecycle()
     val configs by settings.actionConfigs.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<HomeAction?>(null) }
+
+    fun addTiles() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            nav.message(resources.getString(R.string.shortcut_tiles_manual), MessageKind.INFO)
+            return
+        }
+        val statusBar = context.getSystemService(StatusBarManager::class.java)
+        var placed = 0
+        @SuppressLint("NewApi")
+        fun ask(service: Class<*>, label: Int, icon: Int, then: () -> Unit) {
+            statusBar.requestAddTileService(
+                ComponentName(context, service),
+                context.getString(label),
+                Icon.createWithResource(context, icon),
+                context.mainExecutor,
+            ) { result ->
+                if (result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ||
+                    result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED
+                ) {
+                    placed++
+                }
+                then()
+            }
+        }
+        ask(UnlockTileService::class.java, R.string.action_unlock, R.drawable.ic_tile_unlock) {
+            ask(LockTileService::class.java, R.string.action_lock, R.drawable.ic_tile_lock) {
+                nav.message(
+                    resources.getString(if (placed > 0) R.string.shortcut_tiles_added else R.string.shortcut_tiles_manual),
+                    MessageKind.INFO,
+                )
+            }
+        }
+    }
+
+    fun pinWidget() {
+        val manager = AppWidgetManager.getInstance(context)
+        val pinned = manager.isRequestPinAppWidgetSupported &&
+            manager.requestPinAppWidget(ComponentName(context, CarKeyWidget::class.java), null, null)
+        if (!pinned) nav.message(resources.getString(R.string.shortcut_widget_manual), MessageKind.INFO)
+    }
 
     ScreenScaffold(stringResource(R.string.settings_title)) {
         SectionTitle(stringResource(R.string.settings_appearance))
@@ -161,6 +210,23 @@ fun SettingsScreen() {
                     },
                 )
             }
+        }
+
+        SectionTitle(stringResource(R.string.shortcut_title))
+        Card {
+            SettingRow(
+                title = stringResource(R.string.shortcut_tiles),
+                subtitle = stringResource(R.string.shortcut_tiles_hint),
+                icon = AppIcons.Lock,
+                onClick = { addTiles() },
+            )
+            Hairline()
+            SettingRow(
+                title = stringResource(R.string.shortcut_widget),
+                subtitle = stringResource(R.string.shortcut_widget_hint),
+                icon = AppIcons.Unlock,
+                onClick = { pinWidget() },
+            )
         }
 
         SectionTitle(stringResource(R.string.settings_more))

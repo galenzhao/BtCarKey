@@ -9,7 +9,12 @@ import com.simoneluconi.btcarkey.keys.DeviceStore
 import com.simoneluconi.btcarkey.link.CarKeyController
 import com.simoneluconi.btcarkey.link.CommandResult
 import com.simoneluconi.btcarkey.protocol.CarCommand
+import com.simoneluconi.btcarkey.link.CarKeyWidget
+import com.simoneluconi.btcarkey.link.LockTileService
+import com.simoneluconi.btcarkey.link.ShortcutFeedback
+import com.simoneluconi.btcarkey.link.UnlockTileService
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import com.simoneluconi.btcarkey.link.KeepConnectedService
 import com.simoneluconi.btcarkey.settings.AppSettings
@@ -53,6 +58,15 @@ class BtCarKeyApp : Application() {
                     CarCommand.UNLOCK -> SmartEntry.onOpened(this@BtCarKeyApp)
                     else -> Unit
                 }
+            }
+        }
+        // The home widget names the selected car; the first value is applied when the widget is placed
+        scope.launch {
+            store.selected.drop(1).collect {
+                ShortcutFeedback.clear()
+                CarKeyWidget.refresh(this@BtCarKeyApp)
+                LockTileService.requestUpdate(this@BtCarKeyApp)
+                UnlockTileService.requestUpdate(this@BtCarKeyApp)
             }
         }
         // Presence watching survives in the system, asking again is harmless and repairs a lost one

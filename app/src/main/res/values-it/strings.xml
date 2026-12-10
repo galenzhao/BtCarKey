@@ -367,6 +367,22 @@
     <string name="log_share">Condividi il log</string>
     <string name="log_clear">Pulisci lo schermo</string>
 
+    <!-- Shortcuts: status bar tiles and the home widget, one command at a time -->
+    <string name="shortcut_title">Senza aprire l\'app</string>
+    <string name="shortcut_tiles">Aggiungi alla barra di stato</string>
+    <string name="shortcut_tiles_hint">Scorri la barra e tocca. Si connette solo per quel comando.</string>
+    <string name="shortcut_tiles_added">Aggiunti. Se ne manca uno, modificala dalla barra di stato.</string>
+    <string name="shortcut_tiles_manual">Modifica la barra di stato e aggiungi blocco e sblocco di BtCarKey.</string>
+    <string name="shortcut_widget">Aggiungi alla schermata Home</string>
+    <string name="shortcut_widget_hint">Mostra l\'auto attuale, con blocco e sblocco.</string>
+    <string name="shortcut_widget_label">Blocco e sblocco</string>
+    <string name="shortcut_widget_manual">Tieni premuto sulla schermata Home e aggiungi il widget di BtCarKey.</string>
+    <string name="shortcut_connecting">Connessione a %1$s</string>
+    <string name="shortcut_no_car">Nessuna auto</string>
+    <string name="widget_description">Blocca e sblocca l\'auto attuale</string>
+    <string name="shortcut_channel">Comandi rapidi</string>
+    <string name="shortcut_channel_result">Risultati dei comandi rapidi</string>
+
     <!-- Notification -->
     <string name="notif_channel">Connessione in background</string>
     <string name="notif_channel_description">Mostrata mentre l\'app resta connessa all\'auto</string>

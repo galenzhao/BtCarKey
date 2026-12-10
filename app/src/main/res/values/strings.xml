@@ -369,6 +369,22 @@
     <string name="log_share">Share log</string>
     <string name="log_clear">Clear screen</string>
 
+    <!-- Shortcuts: status bar tiles and the home widget, one command at a time -->
+    <string name="shortcut_title">Without opening the app</string>
+    <string name="shortcut_tiles">Add to the status bar</string>
+    <string name="shortcut_tiles_hint">Pull down the status bar and tap. Connects only for that command.</string>
+    <string name="shortcut_tiles_added">Added. If one is missing, edit the status bar to find it.</string>
+    <string name="shortcut_tiles_manual">Edit the status bar and add BtCarKey\'s lock and unlock.</string>
+    <string name="shortcut_widget">Add to the home screen</string>
+    <string name="shortcut_widget_hint">Shows the current car, with lock and unlock.</string>
+    <string name="shortcut_widget_label">Lock and unlock</string>
+    <string name="shortcut_widget_manual">Touch and hold the home screen, then add the BtCarKey widget.</string>
+    <string name="shortcut_connecting">Connecting to %1$s</string>
+    <string name="shortcut_no_car">No car yet</string>
+    <string name="widget_description">Lock and unlock the current car</string>
+    <string name="shortcut_channel">Shortcuts</string>
+    <string name="shortcut_channel_result">Shortcut results</string>
+
     <!-- Notification -->
     <string name="notif_channel">Background connection</string>
     <string name="notif_channel_description">Shown while the app stays connected to the car</string>
