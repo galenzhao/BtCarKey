@@ -3,6 +3,7 @@ package com.simoneluconi.btcarkey.smart
 import android.content.Context
 import com.simoneluconi.btcarkey.BtCarKeyApp
 import com.simoneluconi.btcarkey.EventLog
+import com.simoneluconi.btcarkey.history.OpWhy
 import com.simoneluconi.btcarkey.link.LinkState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -91,27 +92,42 @@ object SmartEntry {
         // The car may have been left unlocked: any chance to reach it is taken, to lock it
         if (appeared && !linked && app.smart.leftOpen.value && !app.smart.paused.value && action != PresencePolicy.Action.ARRIVED) {
             EventLog.log("Smart: ${device.name} may still be unlocked, connecting to lock it")
+            noteRange(app, serial, appeared = true, OpWhy.STILL_OPEN)
             app.smart.stopResting()
             SmartEntryService.start(context, serial)
             return
         }
         when (action) {
-            PresencePolicy.Action.IGNORE, PresencePolicy.Action.STAY_RESTING -> Unit
+            PresencePolicy.Action.IGNORE -> Unit
+            PresencePolicy.Action.STAY_RESTING ->
+                noteRange(app, serial, appeared, OpWhy.STILL_RESTING)
             PresencePolicy.Action.DEPARTED -> {
+                noteRange(app, serial, appeared = false, OpWhy.ENDED)
                 app.smart.stopResting()
                 SmartEntryService.stop(context)
                 refresh(app)
             }
             PresencePolicy.Action.ARRIVED -> {
+                val note = when {
+                    app.smart.paused.value -> OpWhy.PAUSED
+                    // Suspended still locks a car left open, it never unlocks
+                    app.smart.suspendedAt.value != null && !app.smart.leftOpen.value -> OpWhy.SUSPENDED
+                    else -> OpWhy.STARTED
+                }
+                noteRange(app, serial, appeared = true, note)
                 app.smart.stopResting()
                 when {
                     app.smart.paused.value -> EventLog.log("Smart: paused by you, not acting")
-                    // Suspended still locks a car left open, it never unlocks
                     app.smart.suspendedAt.value != null && !app.smart.leftOpen.value -> EventLog.log("Smart: suspended, not acting")
                     else -> SmartEntryService.start(context, serial)
                 }
             }
         }
+    }
+
+    /** Writes one system range report into the same list as unlock and lock. */
+    private fun noteRange(app: BtCarKeyApp, serial: String, appeared: Boolean, note: OpWhy) {
+        app.history.recordPresence(serial, appeared, note)
     }
 
     /** The box got a new address: the companion association is for the old one, so smart unlock stops. */

@@ -64,6 +64,8 @@ object AppIcons {
     val Edit = icon("M4 20h4L19 9l-4-4L4 16z", "M13 7l4 4")
     val Bluetooth = icon("M7 7l10 10-5 5V2l5 5L7 17")
     val Battery = icon("M4 7h13a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z", "M22 11v2")
+    val Arrive = icon(circle(12f, 14f, 2f), "M12 9V3", "M9 6l3-3 3 3")
+    val Leave = icon(circle(12f, 10f, 2f), "M12 15v6", "M9 18l3 3 3-3")
     val Radar = icon(
         circle(12f, 12f, 1.2f),
         "M8.5 15.5a5 5 0 0 1 0-7", "M15.5 8.5a5 5 0 0 1 0 7",
