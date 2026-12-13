@@ -1,3 +1,6 @@
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -13,6 +16,18 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
+        // Stamped on every log line. The git id says which code; the time says which install,
+        // including two installs of uncommitted changes.
+        val git = runCatching {
+            val process = ProcessBuilder("git", "describe", "--always", "--dirty", "--abbrev=7")
+                .directory(rootDir)
+                .redirectError(ProcessBuilder.Redirect.DISCARD)
+                .start()
+            val text = process.inputStream.bufferedReader().readText().trim()
+            if (process.waitFor() == 0 && text.isNotEmpty()) text else "unknown"
+        }.getOrDefault("unknown")
+        val built = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd.HHmm"))
+        buildConfigField("String", "BUILD_LABEL", "\"$versionName $git $built\"")
     }
 
     // Upload key for Google Play, from the user's own ~/.gradle/gradle.properties (never in the repo).

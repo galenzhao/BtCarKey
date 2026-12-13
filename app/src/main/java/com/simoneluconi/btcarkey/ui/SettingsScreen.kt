@@ -239,7 +239,7 @@ fun SettingsScreen() {
             SettingRow(title = stringResource(R.string.log_title), subtitle = stringResource(R.string.log_hint), icon = AppIcons.List,
                 onClick = { nav.navigate(Screen.Log) })
             Hairline()
-            InfoRow(stringResource(R.string.settings_version), BuildConfig.VERSION_NAME)
+            InfoRow(stringResource(R.string.settings_version), BuildConfig.BUILD_LABEL)
         }
     }
 

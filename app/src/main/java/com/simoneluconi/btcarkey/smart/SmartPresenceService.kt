@@ -22,13 +22,13 @@ class SmartPresenceService : CompanionDeviceService() {
 
     @Deprecated("Android 12")
     override fun onDeviceAppeared(address: String) {
-        EventLog.log("Smart: system callback appeared(address)")
+        EventLog.log("Smart: system callback appeared(address), ${PhoneState.describe(this)}")
         SmartEntry.onPresence(this, address, appeared = true)
     }
 
     @Deprecated("Android 12")
     override fun onDeviceDisappeared(address: String) {
-        EventLog.log("Smart: system callback disappeared(address)")
+        EventLog.log("Smart: system callback disappeared(address), ${PhoneState.describe(this)}")
         SmartEntry.onPresence(this, address, appeared = false)
     }
 
@@ -36,7 +36,7 @@ class SmartPresenceService : CompanionDeviceService() {
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     override fun onDeviceAppeared(associationInfo: AssociationInfo) {
         if (modern) return
-        EventLog.log("Smart: system callback appeared(association ${associationInfo.id})")
+        EventLog.log("Smart: system callback appeared(association ${associationInfo.id}), ${PhoneState.describe(this)}")
         SmartEntry.onPresence(this, associationInfo.deviceMacAddress?.toString(), appeared = true)
     }
 
@@ -44,13 +44,13 @@ class SmartPresenceService : CompanionDeviceService() {
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     override fun onDeviceDisappeared(associationInfo: AssociationInfo) {
         if (modern) return
-        EventLog.log("Smart: system callback disappeared(association ${associationInfo.id})")
+        EventLog.log("Smart: system callback disappeared(association ${associationInfo.id}), ${PhoneState.describe(this)}")
         SmartEntry.onPresence(this, associationInfo.deviceMacAddress?.toString(), appeared = false)
     }
 
     @RequiresApi(36)
     override fun onDevicePresenceEvent(event: DevicePresenceEvent) {
-        EventLog.log("Smart: system presence event ${eventName(event.event)} (association ${event.associationId})")
+        EventLog.log("Smart: system presence event ${eventName(event.event)} (association ${event.associationId}), ${PhoneState.describe(this)}")
         val mac = CompanionLink.macOf(this, event.associationId)
         // BT_CONNECTED / BT_DISCONNECTED are the phone's own link coming and going, not presence
         when (event.event) {

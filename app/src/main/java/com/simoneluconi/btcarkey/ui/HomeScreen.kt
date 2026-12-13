@@ -96,8 +96,10 @@ fun HomeScreen() {
         }
         StatusCard(state, status)
         val ready = state is LinkState.Ready
-        // Only what this device's protocol can do
         val protocol = app.controller.protocolOf(device)
+        if (protocol != null && Feature.PROXIMITY in protocol.features) {
+            LegacyComfortStatus(ready) { nav.navigate(Screen.Comfort) }
+        }
         ActionGrid(homeActions.filter { protocol == null || it.supportedBy(protocol) }, confirm, ready, busy)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             // Smart unlock works with any protocol that can unlock and lock; legacy comfort entry is inside it
@@ -202,6 +204,47 @@ private fun StatusCard(state: LinkState, status: BoxStatus) {
                 Label(stringResource(R.string.state_new_pairing), size = 14.sp, color = colors.good)
             }
             else -> Unit
+        }
+    }
+}
+
+/** What the box itself has stored for legacy comfort entry, read on this connection. */
+@Composable
+private fun LegacyComfortStatus(ready: Boolean, onOpen: () -> Unit) {
+    val colors = LocalAppColors.current
+    val app = LocalActions.current.app
+    val legacy by app.controller.legacyAutoLock.collectAsStateWithLifecycle()
+    val failed by app.controller.legacyReadFailed.collectAsStateWithLifecycle()
+    val on = legacy?.enabled == true
+    val headline = when {
+        !ready -> stringResource(R.string.legacy_status_unread)
+        failed && legacy == null -> stringResource(R.string.legacy_status_failed)
+        legacy == null -> stringResource(R.string.legacy_status_reading)
+        on -> stringResource(R.string.legacy_status_on)
+        else -> stringResource(R.string.legacy_status_off)
+    }
+    val tone = when {
+        on -> colors.warn
+        ready && legacy?.enabled == false -> colors.good
+        else -> colors.text2
+    }
+    Card(
+        Modifier.pressable(label = stringResource(R.string.comfort_title_legacy), onClick = onOpen),
+        color = if (on) colors.soft(colors.warn) else colors.surface,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (on) AppIcons.Warning else AppIcons.Radar, tone)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Label(stringResource(R.string.comfort_title_legacy), weight = FontWeight.Bold, maxLines = 1)
+                Label(headline, size = 14.sp, color = tone, maxLines = 2)
+                legacy?.takeIf { it.enabled }?.let {
+                    Label(stringResource(R.string.legacy_status_thresholds, it.unlockDbm, it.lockDbm), size = 13.sp, color = colors.text2, maxLines = 1)
+                }
+                Spacer(Modifier.height(4.dp))
+                Label(stringResource(R.string.legacy_status_hint), size = 13.sp, color = colors.text2)
+            }
+            Icon(AppIcons.Chevron, colors.text2, size = 18.dp)
         }
     }
 }

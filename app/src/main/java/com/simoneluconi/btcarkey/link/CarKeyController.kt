@@ -97,6 +97,10 @@ class CarKeyController(private val context: Context, private val store: DeviceSt
      */
     val legacyAutoLock: StateFlow<AutoLockConfig?> = _legacyAutoLock.asStateFlow()
 
+    private val _legacyReadFailed = MutableStateFlow(false)
+    /** True when this connection asked the box and it didn't answer. */
+    val legacyReadFailed: StateFlow<Boolean> = _legacyReadFailed.asStateFlow()
+
     private val _busy = MutableStateFlow<CarCommand?>(null)
     /** The command waiting for its answer, if any. */
     val busy: StateFlow<CarCommand?> = _busy.asStateFlow()
@@ -528,10 +532,19 @@ class CarKeyController(private val context: Context, private val store: DeviceSt
                         runCatching { s.start() }
                         // Once per connection: is the box's own comfort entry on? (shown, and never on with smart unlock)
                         if (Feature.PROXIMITY in protocol.features) {
-                            runCatching { s.readAutoLock() }.onSuccess {
-                                _legacyAutoLock.value = it
-                                if (it.enabled) EventLog.log("Comfort entry (legacy) is on in the box")
-                            }
+                            runCatching { s.readAutoLock() }
+                                .onSuccess {
+                                    _legacyAutoLock.value = it
+                                    _legacyReadFailed.value = false
+                                    EventLog.log(
+                                        "Comfort entry (legacy) on the box: ${if (it.enabled) "on" else "off"}, " +
+                                            "unlock -${it.unlockDbm}, lock -${it.lockDbm}",
+                                    )
+                                }
+                                .onFailure {
+                                    _legacyReadFailed.value = true
+                                    EventLog.log("Comfort entry (legacy): the box didn't answer")
+                                }
                         }
                     }
                 }
@@ -757,6 +770,7 @@ class CarKeyController(private val context: Context, private val store: DeviceSt
         session = null
         _busy.value = null
         _legacyAutoLock.value = null
+        _legacyReadFailed.value = false
     }
 
     /** Closes everything for the current device. Leaves [state] alone when [keepState]. */

@@ -7,7 +7,10 @@ package com.simoneluconi.btcarkey.smart
  *   BLE signal is noisy) and, if required, the phone is unlocked. A physical key doesn't tell the
  *   phone, so once the phone has been that close, walking out past [lockDbm] locks anyway. Give up
  *   after [approachTimeoutMs] only if the phone never got that close (parked by the house);
- * - UNLOCKED: lock once the signal is weaker than [lockDbm];
+ * - UNLOCKED: lock once the averaged signal is weaker than [lockDbm]. One weak sample is not
+ *   enough: a single dip would lock the car and then unlock it again a few seconds later. The
+ *   poll speeds up once the newest sample passes the unlock line, so the average only lags by
+ *   about two seconds.
  * - LOCKED_NEARBY: just locked, the driver may come back (forgot something) without ever leaving
  *   Bluetooth range, so Android won't report a new arrival: for [returnWindowMs] coming close again
  *   unlocks again; after that, give up (rest until the car has been out of range once).
@@ -42,11 +45,17 @@ class SmartEntryLogic(
     /**
      * Milliseconds until the next sample: quick while approaching or maybe coming back (the unlock
      * should come before the driver reaches the door); slower once unlocked; slower still after a
-     * long time unlocked (driving with the phone in the car).
+     * long time unlocked (driving with the phone in the car). Once the newest sample is already
+     * past the unlock line, sample quickly again: that is the walk to the lock line, and a 6 second
+     * gap is what made the lock late.
      */
     fun pollMs(now: Long): Long = when (phase) {
         Phase.APPROACHING -> APPROACH_POLL_MS
-        Phase.UNLOCKED -> if (now - unlockedAt > LONG_NEAR_MS) LONG_NEAR_POLL_MS else NEAR_POLL_MS
+        Phase.UNLOCKED -> when {
+            leaving() -> APPROACH_POLL_MS
+            now - unlockedAt > LONG_NEAR_MS -> LONG_NEAR_POLL_MS
+            else -> NEAR_POLL_MS
+        }
         Phase.LOCKED_NEARBY -> RETURN_POLL_MS
     }
 
@@ -57,8 +66,14 @@ class SmartEntryLogic(
         Phase.UNLOCKED -> Decision.NONE
     }
 
-    /** Average of the last samples, -dBm; null until the window is full. */
+    /** Average of the last samples, -dBm; null until the window is full. Unlock and lock both use this. */
     val level: Int? get() = if (window.size < WINDOW) null else Math.round(window.average()).toInt()
+
+    /** Newest sample, -dBm. Used only to speed up sampling once the driver leaves the unlock line. */
+    val latest: Int? get() = window.lastOrNull()
+
+    /** Samples currently in the average, oldest first, -dBm. For the diagnostic log. */
+    internal fun readings(): List<Int> = window.toList()
 
     /**
      * One signal sample ([rssi] as Android reports it, negative dBm). [phoneUnlocked]: the phone isn't
@@ -82,6 +97,9 @@ class SmartEntryLogic(
             Phase.UNLOCKED -> if (level != null && level >= lockDbm) Decision.LOCK else Decision.NONE
         }
     }
+
+    /** Newest sample is weaker than the unlock line: the driver has left the car, sample quickly. */
+    private fun leaving(): Boolean = latest?.let { it > unlockDbm } == true
 
     /** The car took the unlock: watch for the driver walking away. */
     fun onUnlocked(now: Long) {

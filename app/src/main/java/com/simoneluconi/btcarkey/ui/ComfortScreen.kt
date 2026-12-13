@@ -149,6 +149,20 @@ fun ComfortScreen() {
             }
             else -> {
                 Card {
+                    Label(
+                        stringResource(if (saved?.enabled == true) R.string.legacy_box_now_on else R.string.legacy_box_now_off),
+                        weight = FontWeight.Bold,
+                        color = if (saved?.enabled == true) colors.warn else colors.good,
+                    )
+                    saved?.let {
+                        Spacer(Modifier.height(4.dp))
+                        Label(stringResource(R.string.legacy_status_thresholds, it.unlockDbm, it.lockDbm), size = 13.sp, color = colors.text2)
+                    }
+                    if (current != saved) {
+                        Spacer(Modifier.height(4.dp))
+                        Label(stringResource(R.string.legacy_unsaved), size = 13.sp, color = colors.warn)
+                    }
+                    Spacer(Modifier.height(12.dp))
                     SettingRow(
                         title = stringResource(R.string.comfort_enable),
                         subtitle = stringResource(R.string.comfort_enable_hint),

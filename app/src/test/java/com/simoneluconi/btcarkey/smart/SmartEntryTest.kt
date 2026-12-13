@@ -71,6 +71,31 @@ class SmartEntryLogicTest {
     }
 
     @Test
+    fun `one weak sample does not lock while the average is still close`() {
+        val l = logic()
+        l.feed(-50, -50, -50)
+        l.onUnlocked(now = 0)
+        // Newest is past the lock line (80); the average of -50, -50, -82 is 61.
+        assertEquals(Decision.NONE, l.feed(-50, -50, -82, from = 1000).last())
+        assertEquals(Decision.LOCK, l.feed(-84, -86, from = 4000).last())
+    }
+
+    @Test
+    fun `samples quickly once the signal leaves the unlock line`() {
+        val l = logic()
+        l.feed(-50, -50, -50)
+        l.onUnlocked(now = 0)
+        val later = SmartEntryLogic.LONG_NEAR_MS + 1
+        l.onSample(-50, later, true)
+        assertEquals(SmartEntryLogic.LONG_NEAR_POLL_MS, l.pollMs(later))
+        // Weaker than unlock (65), not yet at lock (80): this is the walk away
+        l.onSample(-70, later, true)
+        assertEquals(SmartEntryLogic.APPROACH_POLL_MS, l.pollMs(later))
+        l.onSample(-50, later, true)
+        assertEquals(SmartEntryLogic.LONG_NEAR_POLL_MS, l.pollMs(later))
+    }
+
+    @Test
     fun `samples less often after a long time unlocked`() {
         val l = logic()
         assertEquals(SmartEntryLogic.APPROACH_POLL_MS, l.pollMs(0))

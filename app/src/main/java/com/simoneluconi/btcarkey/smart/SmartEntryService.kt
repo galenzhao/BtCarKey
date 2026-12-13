@@ -166,7 +166,9 @@ class SmartEntryService : Service() {
             // The thresholds may change during the visit (the driver tuning them by the car)
             logic.unlockDbm = SmartEntry.unlockThreshold(app, now)
             logic.lockDbm = maxOf(app.smart.lockDbm.value, logic.unlockDbm + SmartEntryLogic.MIN_GAP)
+            val readAt = System.currentTimeMillis()
             val rssi = withTimeoutOrNull(RSSI_TIMEOUT_MS) { controller.readLinkRssi() }
+            val readMs = System.currentTimeMillis() - readAt
             val phoneUnlocked = !keyguard.isDeviceLocked
             // No sample (reads failing): the time-based decisions still apply
             val decision = when {
@@ -178,10 +180,23 @@ class SmartEntryService : Service() {
             val level = logic.level
             if (rssi == null) {
                 EventLog.log("Smart: no signal reading")
-            } else if (level != null && (loggedLevel == null || abs(level - loggedLevel) >= LOG_STEP_DB || now - loggedAt >= LOG_EVERY_MS)) {
-                EventLog.log("Smart: signal -$level dBm (${logic.phase.name.lowercase()})")
-                loggedLevel = level
-                loggedAt = now
+            } else {
+                // Every raw reading goes to the file, so a later pass can see what the average hid
+                val raw = if (rssi < 0) -rssi else rssi
+                val avg = level?.let { "-$it" } ?: "none"
+                val samples = logic.readings().joinToString(",") { "-$it" }.ifEmpty { "none" }
+                EventLog.log(
+                    "Smart: sample -$raw avg $avg [$samples] ${logic.phase.name.lowercase()} " +
+                        "unlock -${logic.unlockDbm} lock -${logic.lockDbm} every ${logic.pollMs(now) / 1000}s " +
+                        "${PhoneState.describe(this)} read ${readMs}ms" +
+                        if (SmartEntry.calibrating) " calibrating" else "",
+                    screen = false,
+                )
+                if (level != null && (loggedLevel == null || abs(level - loggedLevel) >= LOG_STEP_DB || now - loggedAt >= LOG_EVERY_MS)) {
+                    EventLog.log("Smart: signal -$level dBm (${logic.phase.name.lowercase()})")
+                    loggedLevel = level
+                    loggedAt = now
+                }
             }
             if (!suspended) SmartEntry.setStatus(SmartStatus.Near(logic.level, logic.phase))
             when (decision) {

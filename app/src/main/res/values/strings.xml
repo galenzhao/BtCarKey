@@ -172,6 +172,16 @@
 
     <!-- Comfort entry -->
     <string name="comfort_title_legacy">Comfort entry (legacy)</string>
+    <string name="legacy_status_unread">Not connected, so the box\'s switch can\'t be read</string>
+    <string name="legacy_status_reading">Reading the switch stored in the box</string>
+    <string name="legacy_status_failed">The box didn\'t answer this time</string>
+    <string name="legacy_status_on">On in the box</string>
+    <string name="legacy_status_off">Off in the box</string>
+    <string name="legacy_status_thresholds">Unlock -%1$d, lock -%2$d</string>
+    <string name="legacy_status_hint">This switch is stored in the box. While this phone shows connected, the box is linked to this phone.</string>
+    <string name="legacy_box_now_on">On in the box right now</string>
+    <string name="legacy_box_now_off">Off in the box right now</string>
+    <string name="legacy_unsaved">Changed, not written to the box yet.</string>
     <string name="comfort_legacy_vs_smart">The box decides, measuring this phone: the phone must stay connected all the time (Stay connected), which uses more battery. Smart unlock does the same from the phone, connecting only when Android sees the car nearby. Only one of the two can be on.</string>
     <string name="comfort_smart_is_on">Smart unlock is on: turning this on turns smart unlock off.</string>
     <string name="comfort_confirm_smart_off">Comfort entry (legacy) and smart unlock can\'t be on together: smart unlock will be turned off.</string>

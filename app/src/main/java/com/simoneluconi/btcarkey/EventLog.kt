@@ -17,6 +17,11 @@ import java.util.concurrent.atomic.AtomicInteger
  * Event log shown in the app and mirrored to logcat (tag "BtCarKey"). Also kept in a file in the
  * app's storage, so a session at the car can be read afterwards at the PC: logcat only holds a few
  * minutes. Pull it with `scripts\pull-log.cmd`.
+ *
+ * The file lives in the app's own files directory, so an update (install over the existing app)
+ * keeps it. Only uninstalling the app deletes it. The on-screen list is filled from that file at
+ * startup, otherwise an update looks like the log was lost. Each line starts with [BuildConfig.BUILD_LABEL]
+ * so a file that spans several installs still shows which build wrote which line.
  */
 object EventLog {
     private const val TAG = "BtCarKey"
@@ -55,6 +60,30 @@ object EventLog {
             prefs.edit().putInt(FORMAT_KEY, LOG_FORMAT).apply()
         }
         file = dir.resolve("events.txt")
+        restoreScreen(dir)
+    }
+
+    /** Time and message, as the on-screen log shows them. Sample lines stay in the file only. */
+    internal fun shownFromFile(fileLine: String): String? {
+        if (fileLine.isBlank() || fileLine.contains("Smart: sample ")) return null
+        return if (fileLine.length > TIME_START) fileLine.substring(TIME_START) else fileLine
+    }
+
+    /** Puts the recent file lines back on screen. Newest files last, so order stays oldest first. */
+    private fun restoreScreen(dir: File) {
+        val kept = ArrayDeque<String>()
+        val files = ((KEPT_FILES - 1 downTo 1).map { dir.resolve("events.$it.txt") } + dir.resolve("events.txt"))
+        for (stored in files) {
+            if (!stored.exists()) continue
+            stored.bufferedReader().useLines { lines ->
+                for (line in lines) {
+                    val shown = shownFromFile(line) ?: continue
+                    kept.addLast(shown)
+                    if (kept.size > MAX_LINES) kept.removeFirst()
+                }
+            }
+        }
+        _lines.value = kept.toList()
     }
 
     /** The log files, oldest first, for sharing. */
@@ -63,17 +92,22 @@ object EventLog {
         return ((KEPT_FILES - 1 downTo 1).map { dir.resolve("events.$it.txt") } + dir.resolve("events.txt")).filter { it.exists() }
     }
 
-    fun log(message: String) {
-        Log.i(TAG, message)
+    /**
+     * [screen] false keeps a line in the file and logcat only. Per-sample signal readings use that:
+     * a visit logs one a second, which would push the on-screen log out.
+     */
+    fun log(message: String, screen: Boolean = true) {
+        val text = "${BuildConfig.BUILD_LABEL} $message"
+        Log.i(TAG, text)
         val stamp = LocalDateTime.now().format(dateTimeFormat)
-        val line = "${stamp.substring(TIME_START)} $message"
-        synchronized(_lines) {
+        val line = "${stamp.substring(TIME_START)} $text"
+        if (screen) synchronized(_lines) {
             val next = _lines.value + line
             _lines.value = if (next.size > MAX_LINES) next.takeLast(MAX_LINES) else next
         }
         file?.let { target ->
             queued.incrementAndGet()
-            writer.execute { append(target, "$stamp $message\n") }
+            writer.execute { append(target, "$stamp $text\n") }
         }
     }
 

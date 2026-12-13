@@ -170,6 +170,16 @@
 
     <!-- Comfort entry -->
     <string name="comfort_title_legacy">Comfort entry (legacy)</string>
+    <string name="legacy_status_unread">Non connesso: l\'interruttore nel box non si può leggere</string>
+    <string name="legacy_status_reading">Lettura dell\'interruttore salvato nel box</string>
+    <string name="legacy_status_failed">Il box non ha risposto questa volta</string>
+    <string name="legacy_status_on">Attivo nel box</string>
+    <string name="legacy_status_off">Spento nel box</string>
+    <string name="legacy_status_thresholds">Sblocco -%1$d, blocco -%2$d</string>
+    <string name="legacy_status_hint">L\'interruttore è salvato nel box. Quando questo telefono risulta connesso, il box è collegato a questo telefono.</string>
+    <string name="legacy_box_now_on">Attivo nel box adesso</string>
+    <string name="legacy_box_now_off">Spento nel box adesso</string>
+    <string name="legacy_unsaved">Modificato, non ancora scritto nel box.</string>
     <string name="comfort_legacy_vs_smart">Decide il box, misurando questo telefono: il telefono deve restare sempre connesso (Resta connesso) e consuma più batteria. Lo sblocco smart fa lo stesso dal telefono, connettendosi solo quando Android vede l\'auto nelle vicinanze. Solo uno dei due può essere attivo.</string>
     <string name="comfort_smart_is_on">Lo sblocco smart è attivo: attivando questo, lo sblocco smart viene spento.</string>
     <string name="comfort_confirm_smart_off">Comfort entry (legacy) e sblocco smart non possono essere attivi insieme: lo sblocco smart verrà spento.</string>

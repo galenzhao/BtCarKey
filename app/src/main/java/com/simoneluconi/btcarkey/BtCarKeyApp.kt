@@ -1,6 +1,11 @@
 package com.simoneluconi.btcarkey
 
 import android.app.Application
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -19,6 +24,7 @@ import kotlinx.coroutines.launch
 import com.simoneluconi.btcarkey.link.KeepConnectedService
 import com.simoneluconi.btcarkey.settings.AppSettings
 import com.simoneluconi.btcarkey.smart.CompanionLink
+import com.simoneluconi.btcarkey.smart.PhoneState
 import com.simoneluconi.btcarkey.smart.SmartEntry
 import com.simoneluconi.btcarkey.smart.SmartEntrySettings
 import com.simoneluconi.btcarkey.smart.SmartNotifications
@@ -39,7 +45,8 @@ class BtCarKeyApp : Application() {
     override fun onCreate() {
         super.onCreate()
         EventLog.init(this)
-        EventLog.log("App started (${BuildConfig.VERSION_NAME})")
+        EventLog.log("App started, ${PhoneState.describe(this)}")
+        watchScreen()
         store = DeviceStore(this)
         settings = AppSettings(this)
         smart = SmartEntrySettings(this)
@@ -84,6 +91,26 @@ class BtCarKeyApp : Application() {
 
             override fun onStop(owner: LifecycleOwner) = controller.onBackground()
         })
+    }
+
+    /** Screen on, screen off, and unlock: the process has to be alive to hear them. */
+    private fun watchScreen() {
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        ContextCompat.registerReceiver(this, object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                val which = when (intent.action) {
+                    Intent.ACTION_SCREEN_OFF -> "turned off"
+                    Intent.ACTION_SCREEN_ON -> "turned on"
+                    Intent.ACTION_USER_PRESENT -> "unlocked"
+                    else -> return
+                }
+                EventLog.log("Smart: screen $which, ${PhoneState.describe(context)}")
+            }
+        }, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
     /**

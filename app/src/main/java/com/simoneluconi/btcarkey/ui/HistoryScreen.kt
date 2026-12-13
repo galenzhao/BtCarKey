@@ -39,7 +39,6 @@ import com.simoneluconi.btcarkey.ui.theme.LocalAppColors
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 
 @Composable
 fun HistoryScreen() {
@@ -50,7 +49,7 @@ fun HistoryScreen() {
     val names = remember(devices) { devices.associate { it.serial to it.name } }
     val showName = names.size > 1
     var clearing by remember { mutableStateOf(false) }
-    val time = remember { DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT, FormatStyle.SHORT) }
+    val time = remember { DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss") }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -71,7 +70,7 @@ fun HistoryScreen() {
         } else {
             LazyColumn(
                 Modifier.fillMaxSize().padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 item {
                     Label(stringResource(R.string.history_hint), Modifier.padding(bottom = 2.dp), size = 13.sp, color = colors.text2)
@@ -110,19 +109,25 @@ private fun HistoryRow(record: OpRecord, name: String?, time: DateTimeFormatter)
     val who = stringResource(sourceText(record.source))
     val where = if (name.isNullOrBlank()) who else "$who · $name"
     val trailing = if (noted) stringResource(presenceText(record.why)) else stringResource(outcomeText(record.outcome))
-    Card(padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
+    Card(padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).clip(CircleShape).background(colors.surface2), contentAlignment = Alignment.Center) {
-                Icon(actionIcon(record.action), colors.accent, size = 20.dp)
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Label(stringResource(actionTitle(record.action)), weight = FontWeight.Bold, maxLines = 1)
-                Label("$where · $whenText", size = 13.sp, color = colors.text2, maxLines = 1)
-                if (!noted) record.why?.let { Label(stringResource(whyText(it)), size = 13.sp, color = resultColor, maxLines = 2) }
+            Box(Modifier.size(36.dp).clip(CircleShape).background(colors.surface2), contentAlignment = Alignment.Center) {
+                Icon(actionIcon(record.action), colors.accent, size = 18.dp)
             }
             Spacer(Modifier.width(10.dp))
-            Label(trailing, color = resultColor, weight = FontWeight.Bold, maxLines = 1)
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Label(stringResource(actionTitle(record.action)), Modifier.weight(1f), weight = FontWeight.Bold, maxLines = 1)
+                    Spacer(Modifier.width(8.dp))
+                    Label(trailing, color = resultColor, weight = FontWeight.Bold, maxLines = 1)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Label(where, Modifier.weight(1f), size = 13.sp, color = colors.text2, maxLines = 1)
+                    Spacer(Modifier.width(8.dp))
+                    Label(whenText, size = 13.sp, color = colors.text2, tabular = true, maxLines = 1)
+                }
+                if (!noted) record.why?.let { Label(stringResource(whyText(it)), size = 13.sp, color = resultColor, maxLines = 2) }
+            }
         }
     }
 }
