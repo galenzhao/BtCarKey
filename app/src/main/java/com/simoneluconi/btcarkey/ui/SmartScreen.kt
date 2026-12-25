@@ -66,6 +66,8 @@ fun SmartScreen() {
     val cooldown by app.smart.cooldown.collectAsStateWithLifecycle()
     val confirmLock by app.smart.confirmLock.collectAsStateWithLifecycle()
     val voice by app.smart.voice.collectAsStateWithLifecycle()
+    val rewatch by app.smart.rewatch.collectAsStateWithLifecycle()
+    val waitForLink by app.smart.waitForLink.collectAsStateWithLifecycle()
     val returnWindow by app.smart.returnWindowMin.collectAsStateWithLifecycle()
     val legacy by app.controller.legacyAutoLock.collectAsStateWithLifecycle()
     val device = devices.firstOrNull { it.serial == selected }
@@ -165,6 +167,22 @@ fun SmartScreen() {
                 else -> null
             }
             if (requirement != null) Label(stringResource(requirement), size = 13.sp, color = colors.warn)
+            if (enabled) {
+                Hairline()
+                SettingRow(
+                    title = stringResource(R.string.smart_wait),
+                    subtitle = stringResource(R.string.smart_wait_hint),
+                    icon = AppIcons.Bluetooth,
+                    trailing = { Toggle(waitForLink, { on -> SmartEntry.setScreenOffHelp(app, waitForLink = on, rewatch = false) }) },
+                )
+                Hairline()
+                SettingRow(
+                    title = stringResource(R.string.smart_rewatch),
+                    subtitle = stringResource(R.string.smart_rewatch_hint),
+                    icon = AppIcons.Refresh,
+                    trailing = { Toggle(rewatch, { on -> SmartEntry.setScreenOffHelp(app, waitForLink = false, rewatch = on) }) },
+                )
+            }
             // The safety alerts (car maybe left unlocked, suspended, paused) are notifications
             if (enabled && !notificationsOn) {
                 Spacer(Modifier.height(8.dp))

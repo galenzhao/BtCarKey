@@ -32,6 +32,13 @@ object PresencePolicy {
         ARRIVED,
     }
 
+    /**
+     * An "in range" this soon after the app restarted the system's search ([rewatchedPresentAt], 0 if
+     * it didn't, or the car wasn't in range then) says the car is still there, not that it is back.
+     */
+    fun isRewatchEcho(rewatchedPresentAt: Long, now: Long): Boolean =
+        rewatchedPresentAt > 0 && now - rewatchedPresentAt < SETTLE_MS
+
     fun onReport(appeared: Boolean, linked: Boolean, restingSince: Long, untilGone: Boolean, now: Long): Action = when {
         linked -> Action.IGNORE
         !appeared -> Action.DEPARTED

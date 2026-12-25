@@ -49,6 +49,10 @@ class SmartEntryService : Service() {
     private var leftOpen: String? = null
     /** The "may still be unlocked" notice was already given for this visit. */
     private var toldLeftOpen = false
+    /** For [SmartWaitService]: whether this visit unlocked or locked, and how it ended. */
+    private var used = false
+    private var endedInReach = false
+    private var needsDriver = false
     /** Serial of the car this visit is for, so a missed lock can be filed under it. */
     private var visitSerial: String? = null
 
@@ -93,6 +97,7 @@ class SmartEntryService : Service() {
         if (app.store.selected.value != serial) app.store.select(serial)
         wakeLock.acquire(WAKE_MS)
         controller.setSmartActive(true)
+        SmartWaitService.onVisitStarted()
         if (app.smart.voice.value) ComfortVoice.prepare(this)
         SmartEntry.setStatus(SmartStatus.Near(null, Phase.APPROACHING))
         val reached = withTimeoutOrNull(CONNECT_TIMEOUT_MS) {
@@ -101,7 +106,10 @@ class SmartEntryService : Service() {
         when (reached) {
             null -> return finish("couldn't connect to $name", Rest.NONE)
             // A wrong key and the like: nothing to retry until the driver fixes it, and not on every arrival
-            is LinkState.Problem -> return finish("$name needs attention (${reached.detail})", Rest.UNTIL_GONE)
+            is LinkState.Problem -> {
+                needsDriver = true
+                return finish("$name needs attention (${reached.detail})", Rest.UNTIL_GONE)
+            }
             else -> Unit
         }
         val startedAt = System.currentTimeMillis()
@@ -266,7 +274,7 @@ class SmartEntryService : Service() {
     /** Sends a command the way the driver configured it; true when the car took (or may have taken) it. */
     private suspend fun act(command: CarCommand, action: HomeAction): Boolean {
         val result = app.controller.execute(command, app.settings.actionConfig(action), OpSource.COMFORT)
-        return result !is CommandResult.Failed
+        return (result !is CommandResult.Failed).also { if (it) used = true }
     }
 
     /**
@@ -300,6 +308,7 @@ class SmartEntryService : Service() {
             Rest.UNTIL_GONE -> app.smart.startResting(untilGone = true)
         }
         EventLog.log("Smart: done ($reason)")
+        endedInReach = visitSerial?.let(app.controller::isLinkedTo) == true
         job = null
         if (wakeLock.isHeld) wakeLock.release()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -319,6 +328,7 @@ class SmartEntryService : Service() {
         if (wakeLock.isHeld) wakeLock.release()
         running = false
         app.controller.setSmartActive(false)
+        SmartWaitService.onVisitEnded(used, endedInReach, needsDriver)
         SmartEntry.refresh(app)
         super.onDestroy()
     }

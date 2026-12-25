@@ -20,7 +20,9 @@ object SmartNotifications {
     private const val CHANNEL_ALERTS = "smart_alerts"
     private const val CHANNEL_LOCKED = "smart_locked"
     private const val CHANNEL_NOT_LOCKED = "smart_not_locked"
+    private const val CHANNEL_WAITING = "smart_waiting"
     const val ACTIVE_ID = 10
+    const val WAITING_ID = 16
     private const val SUSPENDED_ID = 11
     private const val NOT_LOCKED_ID = 12
     private const val NEEDS_SETUP_ID = 13
@@ -47,6 +49,12 @@ object SmartNotifications {
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_ACTIVE, context.getString(R.string.smart_channel_active), NotificationManager.IMPORTANCE_MIN).apply {
                 description = context.getString(R.string.smart_channel_active_description)
+                setShowBadge(false)
+            }
+        )
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_WAITING, context.getString(R.string.smart_channel_waiting), NotificationManager.IMPORTANCE_MIN).apply {
+                description = context.getString(R.string.smart_channel_waiting_description)
                 setShowBadge(false)
             }
         )
@@ -81,6 +89,21 @@ object SmartNotifications {
     private fun broadcast(context: Context, action: String, code: Int): PendingIntent = PendingIntent.getBroadcast(
         context, code, Intent(context, SmartActionReceiver::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE,
     )
+
+    /** [SmartWaitService]'s notification, there as long as it waits. */
+    fun waiting(context: Context): Notification {
+        channels(context)
+        return NotificationCompat.Builder(context, CHANNEL_WAITING)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(context.getString(R.string.smart_title))
+            .setContentText(context.getString(R.string.smart_waiting_text))
+            .setContentIntent(openApp(context))
+            .setOngoing(true)
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .build()
+    }
 
     /** The foreground service's notification, while the car is in range; Pause stops everything automatic. */
     fun active(context: Context, text: String): Notification {

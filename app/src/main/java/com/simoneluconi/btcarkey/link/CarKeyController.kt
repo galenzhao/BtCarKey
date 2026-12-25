@@ -15,6 +15,7 @@ import android.text.format.DateFormat
 import androidx.core.content.ContextCompat
 import com.simoneluconi.btcarkey.EventLog
 import com.simoneluconi.btcarkey.auth.AuthOutcome
+import com.simoneluconi.btcarkey.battery.BatteryHistory
 import com.simoneluconi.btcarkey.history.OpSource
 import com.simoneluconi.btcarkey.history.OperationHistory
 import com.simoneluconi.btcarkey.auth.AuthStep
@@ -78,7 +79,12 @@ import kotlin.math.min
  *   then the link runs at the low-power connection interval;
  * - on a problem the driver has to look at (wrong key...), nothing retries by itself.
  */
-class CarKeyController(private val context: Context, private val store: DeviceStore, private val history: OperationHistory) {
+class CarKeyController(
+    private val context: Context,
+    private val store: DeviceStore,
+    private val history: OperationHistory,
+    private val battery: BatteryHistory,
+) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val scanner = BoxScanner(context)
     private val adapter: BluetoothAdapter? get() = context.getSystemService(BluetoothManager::class.java)?.adapter
@@ -110,6 +116,8 @@ class CarKeyController(private val context: Context, private val store: DeviceSt
 
     private var manager: BoxBleManager? = null
     private var session: ProtocolSession? = null
+    /** Counts sessions, so the battery history keeps one row per connection. */
+    private var links = 0L
     /** Serial of the device [manager] is for. */
     private var target: String? = null
     private var foreground = false
@@ -117,6 +125,11 @@ class CarKeyController(private val context: Context, private val store: DeviceSt
     private var keepAlive = false
     /** Smart unlock is working near the car (SmartEntryService runs meanwhile). */
     private var smartActive = false
+    /** Smart unlock waits for the car in the low-power way (SmartWaitService runs meanwhile). */
+    var smartWaiting = false
+        private set
+    /** Called when the link comes up while [smartWaiting]. */
+    var onSmartLink: (() -> Unit)? = null
     /**
      * How many shortcut commands are holding the link. More than one when a second tap starts a
      * service before the previous one has released.
@@ -125,7 +138,7 @@ class CarKeyController(private val context: Context, private val store: DeviceSt
     /** Disconnected on purpose while the system looks for the device (it doesn't advertise while connected). */
     private var paused = false
     /** Whether a connection is wanted at all. */
-    private val wanted: Boolean get() = (foreground || keepAlive || smartActive || commandBursts > 0) && !paused
+    private val wanted: Boolean get() = (foreground || keepAlive || smartActive || smartWaiting || commandBursts > 0) && !paused
     private var connectJob: Job? = null
     private var authJob: Job? = null
     private var stopJob: Job? = null
@@ -189,7 +202,7 @@ class CarKeyController(private val context: Context, private val store: DeviceSt
     fun onForeground() {
         stopJob?.cancel()
         foreground = true
-        if (!waitsForDriver()) start()
+        startNow()
         manager?.setLowPower(false)
     }
 
@@ -197,7 +210,7 @@ class CarKeyController(private val context: Context, private val store: DeviceSt
     fun onBackground() {
         foreground = false
         stopJob?.cancel()
-        if (keepAlive || smartActive || commandBursts > 0) {
+        if (keepAlive || smartActive || smartWaiting || commandBursts > 0) {
             manager?.setLowPower(true)
             return
         }
@@ -233,7 +246,7 @@ class CarKeyController(private val context: Context, private val store: DeviceSt
     fun acquireCommandBurst() {
         if (commandBursts++ > 0) return
         stopJob?.cancel()
-        if (!waitsForDriver()) start()
+        startNow()
         if (!foreground) manager?.setLowPower(true)
     }
 
@@ -254,10 +267,32 @@ class CarKeyController(private val context: Context, private val store: DeviceSt
         smartActive = enabled
         if (enabled) {
             stopJob?.cancel()
-            if (!waitsForDriver()) start()
+            startNow()
             if (!foreground) manager?.setLowPower(true)
         } else if (!wanted) {
             EventLog.log("Smart unlock done, disconnecting")
+            teardown()
+        }
+    }
+
+    /** Someone needs the link right now: a direct attempt is quicker than smart unlock's low-power wait. */
+    private fun startNow() {
+        if (waitsForDriver()) return
+        if (smartWaiting && !connected) restart() else start()
+    }
+
+    /** The Bluetooth link is up, whatever the authentication says. */
+    val connected: Boolean get() = manager?.isConnected == true
+
+    /** Low-power wait for the car's link with the app closed (driven by SmartWaitService). */
+    fun setSmartWaiting(enabled: Boolean) {
+        if (smartWaiting == enabled) return
+        smartWaiting = enabled
+        if (enabled) {
+            stopJob?.cancel()
+            if (!waitsForDriver()) start()
+            if (!foreground) manager?.setLowPower(true)
+        } else if (!wanted) {
             teardown()
         }
     }
@@ -462,7 +497,9 @@ class CarKeyController(private val context: Context, private val store: DeviceSt
         }
 
         override fun onDeviceConnected(device: BluetoothDevice) {
-            if (m === manager) EventLog.log("Connected, discovering services")
+            if (m !== manager) return
+            EventLog.log("Connected, discovering services")
+            if (smartWaiting) onSmartLink?.invoke()
         }
 
         override fun onDeviceFailedToConnect(device: BluetoothDevice, reason: Int) = Unit // handled by the request's fail()
@@ -493,6 +530,7 @@ class CarKeyController(private val context: Context, private val store: DeviceSt
     }
 
     private fun authenticate(m: BoxBleManager, serial: String, protocol: KeyProtocol) {
+        val link = ++links
         val s = protocol.newSession(
             SessionContext(
                 serial = serial,
@@ -502,7 +540,12 @@ class CarKeyController(private val context: Context, private val store: DeviceSt
                 // Only devices the driver added are ever connected, so one with no key may be paired
                 pairingAllowed = { store.device(serial) != null },
                 onStep = { _state.value = LinkState.Authenticating(serial, it) },
-                onStatus = { _status.value = _status.value.merge(it) },
+                onStatus = { reported ->
+                    _status.value = _status.value.merge(reported)
+                    reported.batteryPercent?.let { percent ->
+                        battery.record(serial, percent, reported.voltageMv ?: _status.value.voltageMv, link)
+                    }
+                },
                 phone = ::phoneInfo,
             )
         )

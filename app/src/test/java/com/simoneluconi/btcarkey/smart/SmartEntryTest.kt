@@ -188,6 +188,13 @@ class PresencePolicyTest {
     }
 
     @Test
+    fun `in range right after searching again is a car that never left`() {
+        assertEquals(true, PresencePolicy.isRewatchEcho(rewatchedPresentAt = 100_000, now = 102_000))
+        assertEquals(false, PresencePolicy.isRewatchEcho(rewatchedPresentAt = 100_000, now = 100_000 + PresencePolicy.SETTLE_MS))
+        assertEquals(false, PresencePolicy.isRewatchEcho(rewatchedPresentAt = 0, now = 1_000))
+    }
+
+    @Test
     fun `an arrival without a rest starts a visit`() {
         assertEquals(PresencePolicy.Action.ARRIVED, report(appeared = true))
     }
@@ -195,6 +202,24 @@ class PresencePolicyTest {
     @Test
     fun `in range while linked is the app's own connection, not an arrival`() {
         assertEquals(PresencePolicy.Action.IGNORE, report(appeared = true, linked = true))
+    }
+}
+
+class SmartWaitPolicyTest {
+    private val minute = 60_000L
+
+    @Test
+    fun `waits again soon after a real visit`() {
+        assertEquals(30_000L, SmartWaitPolicy.pauseMs(idleVisits = 0, inReach = false))
+        assertEquals(10 * minute, SmartWaitPolicy.pauseMs(idleVisits = 0, inReach = true))
+    }
+
+    @Test
+    fun `visits for nothing space out, up to a limit`() {
+        assertEquals(listOf(30_000L, minute, 2 * minute, 4 * minute, 8 * minute, 10 * minute),
+            (1..6).map { SmartWaitPolicy.pauseMs(it, inReach = false) })
+        assertEquals(listOf(10, 20, 40, 60, 60).map { it * minute }, (1..5).map { SmartWaitPolicy.pauseMs(it, inReach = true) })
+        assertEquals(60 * minute, SmartWaitPolicy.pauseMs(1000, inReach = true))
     }
 }
 

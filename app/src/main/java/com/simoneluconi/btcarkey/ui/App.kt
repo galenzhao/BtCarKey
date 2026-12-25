@@ -67,6 +67,7 @@ sealed interface Screen {
     data object Calibrate : Screen
     data object Settings : Screen
     data object History : Screen
+    data class Battery(val serial: String) : Screen
     data object Log : Screen
 }
 
@@ -164,6 +165,7 @@ fun AppRoot(
                             Screen.Calibrate -> CalibrateScreen()
                             Screen.Settings -> SettingsScreen()
                             Screen.History -> HistoryScreen()
+                            is Screen.Battery -> BatteryScreen(screen.serial)
                             Screen.Log -> LogScreen()
                         }
                     }

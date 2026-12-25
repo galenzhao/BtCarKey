@@ -120,6 +120,12 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
 
+        <!-- Smart unlock, optional: keeps a low-power connection request pending while away -->
+        <service
+            android:name=".smart.SmartWaitService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+
         <receiver
             android:name=".smart.SmartActionReceiver"
             android:exported="false" />

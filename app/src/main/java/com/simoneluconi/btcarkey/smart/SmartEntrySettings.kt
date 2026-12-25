@@ -146,6 +146,24 @@ class SmartEntrySettings(context: Context) {
         _voice.value = value
     }
 
+    private val _waitForLink = MutableStateFlow(prefs.getBoolean(WAIT_FOR_LINK, false))
+    /** Keep a low-power connection request pending while away ([SmartWaitService]). Off by default: it costs battery. */
+    val waitForLink: StateFlow<Boolean> = _waitForLink.asStateFlow()
+
+    private val _rewatch = MutableStateFlow(prefs.getBoolean(REWATCH, false))
+    /** Ask the system to look for the car afresh each time the screen turns off ([SmartWaitService]). Off by default. */
+    val rewatch: StateFlow<Boolean> = _rewatch.asStateFlow()
+
+    /** Two ways to the same end: at most one is on. */
+    fun setScreenOffHelp(waitForLink: Boolean, rewatch: Boolean) {
+        prefs.edit {
+            putBoolean(WAIT_FOR_LINK, waitForLink)
+            putBoolean(REWATCH, rewatch && !waitForLink)
+        }
+        _waitForLink.value = waitForLink
+        _rewatch.value = rewatch && !waitForLink
+    }
+
     fun setRequirePhoneUnlocked(value: Boolean) {
         prefs.edit { putBoolean(REQUIRE_UNLOCKED, value) }
         _requirePhoneUnlocked.value = value
@@ -166,5 +184,7 @@ class SmartEntrySettings(context: Context) {
         const val COOLDOWN = "cooldown"
         const val RETURN_WINDOW = "return_window_min"
         const val CYCLES = "cycles"
+        const val WAIT_FOR_LINK = "wait_for_link"
+        const val REWATCH = "rewatch_screen_off"
     }
 }

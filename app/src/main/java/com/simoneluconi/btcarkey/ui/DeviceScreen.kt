@@ -133,6 +133,15 @@ fun DeviceScreen(serial: String) {
             }
         }
 
+        Card {
+            SettingRow(
+                title = stringResource(R.string.battery_title),
+                subtitle = stringResource(R.string.battery_menu),
+                icon = AppIcons.Battery,
+                onClick = { nav.navigate(Screen.Battery(serial)) },
+            )
+        }
+
         SectionTitle(stringResource(R.string.key_title))
         Card {
             val key = revealed

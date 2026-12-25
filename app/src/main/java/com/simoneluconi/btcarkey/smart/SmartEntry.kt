@@ -53,6 +53,9 @@ object SmartEntry {
     @Volatile
     private var present: Boolean? = null
 
+    /** When [rewatch] last ran with the car in range as far as the system had said; 0 if never. */
+    private var rewatchedPresentAt = 0L
+
     /** Recomputes the idle status (app start, settings changed); a visit in progress sets its own. */
     fun refresh(app: BtCarKeyApp) {
         val smart = app.smart
@@ -77,7 +80,16 @@ object SmartEntry {
             EventLog.log("Smart: presence report for $mac, not ${device.name} at ${device.mac}: ignored")
             return
         }
-        val linked = app.controller.isLinkedTo(serial)
+        // While the link is still coming up the box doesn't advertise either: "gone" must not end the visit
+        val connecting = !appeared && app.controller.connected && app.store.selected.value == serial
+        val linked = app.controller.isLinkedTo(serial) || connecting
+        // The fresh scan finding a car that never left is no arrival: a rest goes on
+        if (appeared && !linked && app.smart.resting && !app.smart.leftOpen.value &&
+            PresencePolicy.isRewatchEcho(rewatchedPresentAt, System.currentTimeMillis())
+        ) {
+            EventLog.log("Smart: ${device.name} still in range after looking again: still resting")
+            return
+        }
         // A linked box doesn't advertise: "gone" then says nothing about where the car is
         present = appeared || linked
         expireSuspension(app)
@@ -105,6 +117,7 @@ object SmartEntry {
                 noteRange(app, serial, appeared = false, OpWhy.ENDED)
                 app.smart.stopResting()
                 SmartEntryService.stop(context)
+                SmartWaitService.onDeparted()
                 refresh(app)
             }
             PresencePolicy.Action.ARRIVED -> {
@@ -122,6 +135,36 @@ object SmartEntry {
                     else -> SmartEntryService.start(context, serial)
                 }
             }
+        }
+    }
+
+    /** The link [SmartWaitService] was waiting for came up: an arrival, like the system's "in range". */
+    fun onWaitedLink(context: Context) {
+        val app = context.applicationContext as BtCarKeyApp
+        val serial = app.smart.enabledSerial.value ?: return
+        noteRange(app, serial, appeared = true, OpWhy.STARTED)
+        app.smart.stopResting()
+        SmartEntryService.start(context, serial)
+    }
+
+    /** Chooses how [SmartWaitService] helps with the screen off; both false turns it off. */
+    fun setScreenOffHelp(app: BtCarKeyApp, waitForLink: Boolean, rewatch: Boolean) {
+        app.smart.setScreenOffHelp(waitForLink, rewatch)
+        SmartWaitService.sync(app)
+    }
+
+    /**
+     * Makes the system start its scan for the car afresh. Some phones stop every running scan when
+     * the screen turns off, but not one that starts after that. Two calls, first [stop] true and a
+     * good moment later false: back to back, Android 17 leaves a scan behind that nobody can stop.
+     */
+    fun rewatch(app: BtCarKeyApp, stop: Boolean) {
+        val mac = app.smart.enabledSerial.value?.let(app.store::device)?.mac ?: return
+        if (stop) {
+            CompanionLink.stopObserving(app, mac)
+        } else {
+            if (present == true) rewatchedPresentAt = System.currentTimeMillis()
+            CompanionLink.startObserving(app, mac)
         }
     }
 
@@ -245,6 +288,7 @@ object SmartEntry {
         }
         app.smart.setEnabledSerial(serial)
         EventLog.log("Smart: on for $serial")
+        SmartWaitService.sync(app)
         refresh(app)
         return true
     }
@@ -259,6 +303,7 @@ object SmartEntry {
         (mac ?: app.store.device(serial)?.mac)?.let { CompanionLink.stopObserving(context, it) }
         app.smart.setEnabledSerial(null)
         SmartEntryService.stop(context)
+        SmartWaitService.sync(app)
         SmartNotifications.cancelSuspended(context)
         SmartNotifications.cancelPaused(context)
         EventLog.log("Smart: off")
@@ -275,6 +320,7 @@ object SmartEntry {
         app.smart.setPaused(true)
         EventLog.log("Smart: paused by you")
         SmartEntryService.stop(context)
+        SmartWaitService.sync(app)
         SmartNotifications.showPaused(context)
         refresh(app)
     }
@@ -301,10 +347,11 @@ object SmartEntry {
             EventLog.log("Smart: resumed")
             app.smart.startResting(untilGone = false)
         }
+        SmartWaitService.sync(app)
         refresh(app)
     }
 
-    private fun expireSuspension(app: BtCarKeyApp) {
+    internal fun expireSuspension(app: BtCarKeyApp) {
         val at = app.smart.suspendedAt.value ?: return
         if (Cooldown.suspensionOver(at, System.currentTimeMillis())) {
             EventLog.log("Smart: suspension over, active again")

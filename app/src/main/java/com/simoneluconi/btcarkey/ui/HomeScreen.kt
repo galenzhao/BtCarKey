@@ -21,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -34,6 +35,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.simoneluconi.btcarkey.R
 import com.simoneluconi.btcarkey.auth.AuthStep
+import com.simoneluconi.btcarkey.battery.BatteryForecast
+import com.simoneluconi.btcarkey.battery.BatteryReminder
 import com.simoneluconi.btcarkey.keys.SavedDevice
 import com.simoneluconi.btcarkey.link.CommandResult
 import com.simoneluconi.btcarkey.link.LinkState
@@ -94,7 +97,8 @@ fun HomeScreen() {
             WelcomeCard { nav.navigate(Screen.AddDevice) }
             return@Column
         }
-        StatusCard(state, status)
+        StatusCard(state, status) { nav.navigate(Screen.Battery(device.serial)) }
+        BatteryWarning(device.serial) { nav.navigate(Screen.Battery(device.serial)) }
         val ready = state is LinkState.Ready
         val protocol = app.controller.protocolOf(device)
         if (protocol != null && Feature.PROXIMITY in protocol.features) {
@@ -110,7 +114,40 @@ fun HomeScreen() {
             }
             QuickLink(AppIcons.Fob, stringResource(R.string.device_title), Modifier.weight(1f)) { nav.navigate(Screen.Device(device.serial)) }
         }
-        QuickLink(AppIcons.List, stringResource(R.string.history_title), Modifier.fillMaxWidth()) { nav.navigate(Screen.History) }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            QuickLink(AppIcons.List, stringResource(R.string.history_title), Modifier.weight(1f)) { nav.navigate(Screen.History) }
+            QuickLink(AppIcons.Battery, stringResource(R.string.battery_title), Modifier.weight(1f)) { nav.navigate(Screen.Battery(device.serial)) }
+        }
+    }
+}
+
+/** Shown only when the box should be charged soon: the estimate from its readings. */
+@Composable
+private fun BatteryWarning(serial: String, onOpen: () -> Unit) {
+    val colors = LocalAppColors.current
+    val app = LocalActions.current.app
+    val all by app.battery.samples.collectAsStateWithLifecycle()
+    val lowPercent by app.battery.lowPercent.collectAsStateWithLifecycle()
+    val forecast = remember(all, serial, lowPercent) { BatteryForecast.forecast(all.filter { it.serial == serial }, lowPercent) } ?: return
+    val stage = BatteryForecast.stage(forecast, System.currentTimeMillis())
+    if (stage == BatteryForecast.Stage.NONE) return
+    val tone = if (stage == BatteryForecast.Stage.LOW) colors.bad else colors.warn
+    val text = if (stage == BatteryForecast.Stage.LOW) {
+        stringResource(R.string.battery_home_low, forecast.latest.percent)
+    } else {
+        stringResource(R.string.battery_home_soon, forecast.latest.percent, forecast.lowPercent,
+            forecast.lowAt?.let(BatteryReminder::localDate).orEmpty())
+    }
+    Card(Modifier.pressable(label = stringResource(R.string.battery_title), onClick = onOpen), color = colors.soft(tone)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(AppIcons.Battery, tone)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Label(stringResource(R.string.battery_home_title), weight = FontWeight.Bold, maxLines = 1)
+                Label(text, size = 14.sp, color = tone)
+            }
+            Icon(AppIcons.Chevron, colors.text2, size = 18.dp)
+        }
     }
 }
 
@@ -156,7 +193,7 @@ private fun WelcomeCard(onAdd: () -> Unit) {
 
 /** Where the link stands: a headline, the four steps, battery, and the way out of a problem. */
 @Composable
-private fun StatusCard(state: LinkState, status: BoxStatus) {
+private fun StatusCard(state: LinkState, status: BoxStatus, onBattery: () -> Unit) {
     val colors = LocalAppColors.current
     val nav = LocalActions.current
     val app = nav.app
@@ -181,7 +218,7 @@ private fun StatusCard(state: LinkState, status: BoxStatus) {
                 Label(stateTitle(state), size = 19.sp, weight = FontWeight.ExtraBold)
                 Label(stateDetail(state), size = 14.sp, color = colors.text2)
             }
-            status.batteryPercent?.let { BatteryBadge(it) }
+            status.batteryPercent?.let { BatteryBadge(it, onBattery) }
         }
         Spacer(Modifier.height(16.dp))
         Steps(state)
@@ -256,7 +293,7 @@ private fun ActionLine(text: String, icon: ImageVector, onClick: () -> Unit) {
 }
 
 @Composable
-private fun BatteryBadge(percent: Int) {
+private fun BatteryBadge(percent: Int, onClick: () -> Unit) {
     val colors = LocalAppColors.current
     val tint = when {
         percent <= 15 -> colors.bad
@@ -264,7 +301,11 @@ private fun BatteryBadge(percent: Int) {
         else -> colors.text
     }
     Row(
-        Modifier.clip(CircleShape).background(colors.surface2).padding(horizontal = 12.dp, vertical = 8.dp),
+        Modifier
+            .clip(CircleShape)
+            .background(colors.surface2)
+            .pressable(label = stringResource(R.string.battery_title), onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(AppIcons.Battery, tint, size = 18.dp)

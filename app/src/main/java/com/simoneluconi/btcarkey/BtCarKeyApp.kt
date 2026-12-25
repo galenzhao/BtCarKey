@@ -9,6 +9,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import com.simoneluconi.btcarkey.battery.BatteryHistory
+import com.simoneluconi.btcarkey.battery.BatteryReminder
 import com.simoneluconi.btcarkey.history.OperationHistory
 import com.simoneluconi.btcarkey.keys.DeviceStore
 import com.simoneluconi.btcarkey.link.CarKeyController
@@ -28,6 +30,7 @@ import com.simoneluconi.btcarkey.smart.PhoneState
 import com.simoneluconi.btcarkey.smart.SmartEntry
 import com.simoneluconi.btcarkey.smart.SmartEntrySettings
 import com.simoneluconi.btcarkey.smart.SmartNotifications
+import com.simoneluconi.btcarkey.smart.SmartWaitService
 
 class BtCarKeyApp : Application() {
     private val scope = MainScope()
@@ -41,6 +44,8 @@ class BtCarKeyApp : Application() {
         private set
     lateinit var smart: SmartEntrySettings
         private set
+    lateinit var battery: BatteryHistory
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -51,10 +56,17 @@ class BtCarKeyApp : Application() {
         settings = AppSettings(this)
         smart = SmartEntrySettings(this)
         history = OperationHistory(this)
-        controller = CarKeyController(this, store, history)
+        battery = BatteryHistory(this)
+        battery.onRecorded = { serial ->
+            BatteryReminder.check(this, battery, serial, store.device(serial)?.name?.ifBlank { null } ?: serial)
+        }
+        controller = CarKeyController(this, store, history, battery)
         // Presence watching is tied to the address the box had when smart unlock was turned on
         store.onMacChanged = { serial, oldMac -> SmartEntry.onMacChanged(this, serial, oldMac) }
-        store.onRemoved = { serial, mac -> SmartEntry.onRemoved(this, serial, mac) }
+        store.onRemoved = { serial, mac ->
+            SmartEntry.onRemoved(this, serial, mac)
+            battery.forget(serial)
+        }
         SmartEntry.refresh(this)
         // A lock from the app also closes a car smart unlock may have left open
         scope.launch {
@@ -78,6 +90,7 @@ class BtCarKeyApp : Application() {
         }
         // Presence watching survives in the system, asking again is harmless and repairs a lost one
         smart.enabledSerial.value?.let(store::device)?.mac?.let { CompanionLink.startObserving(this, it) }
+        SmartWaitService.sync(this)
         // A pause lasts until the driver resumes: its notification comes back after a reboot or an update
         if (smart.enabledSerial.value != null && smart.paused.value) SmartNotifications.showPaused(this)
         // Connected while the app is on screen, released shortly after it leaves (battery),
@@ -87,6 +100,7 @@ class BtCarKeyApp : Application() {
                 controller.onForeground()
                 // Android only lets a foreground service start while the app is visible
                 syncKeepConnected()
+                SmartWaitService.onAppOpened(this@BtCarKeyApp)
             }
 
             override fun onStop(owner: LifecycleOwner) = controller.onBackground()
