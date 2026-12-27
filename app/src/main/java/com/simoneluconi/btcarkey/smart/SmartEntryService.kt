@@ -26,6 +26,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -51,6 +52,8 @@ class SmartEntryService : Service() {
     private var toldLeftOpen = false
     /** For [SmartWaitService]: whether this visit unlocked or locked, and how it ended. */
     private var used = false
+    private var reached = false
+    private var tooWeak = false
     private var endedInReach = false
     private var needsDriver = false
     /** Serial of the car this visit is for, so a missed lock can be filed under it. */
@@ -100,17 +103,25 @@ class SmartEntryService : Service() {
         SmartWaitService.onVisitStarted()
         if (app.smart.voice.value) ComfortVoice.prepare(this)
         SmartEntry.setStatus(SmartStatus.Near(null, Phase.APPROACHING))
-        val reached = withTimeoutOrNull(CONNECT_TIMEOUT_MS) {
-            controller.state.first { (it is LinkState.Ready || it is LinkState.Problem) && it.serialOrNull() == serial }
+        // Too weak to connect: no use insisting for the whole minute if SmartWaitService tries again soon.
+        // A car left unlocked is worth every attempt
+        val giveUpWhenWeak = app.smart.waitForLink.value && !app.smart.leftOpen.value
+        val linked = withTimeoutOrNull(CONNECT_TIMEOUT_MS) {
+            combine(controller.state, controller.weakSignal) { state, weak ->
+                state.takeIf { (it is LinkState.Ready || it is LinkState.Problem) && it.serialOrNull() == serial } to weak
+            }.first { (state, weak) -> state != null || (weak && giveUpWhenWeak) }
         }
-        when (reached) {
-            null -> return finish("couldn't connect to $name", Rest.NONE)
+        when (val state = linked?.first) {
+            null -> {
+                tooWeak = linked != null
+                return finish(if (tooWeak) "signal too weak to connect to $name" else "couldn't connect to $name", Rest.NONE)
+            }
             // A wrong key and the like: nothing to retry until the driver fixes it, and not on every arrival
             is LinkState.Problem -> {
                 needsDriver = true
-                return finish("$name needs attention (${reached.detail})", Rest.UNTIL_GONE)
+                return finish("$name needs attention (${state.detail})", Rest.UNTIL_GONE)
             }
-            else -> Unit
+            else -> reached = true
         }
         val startedAt = System.currentTimeMillis()
         val unlockAt = SmartEntry.unlockThreshold(app, startedAt)
@@ -328,7 +339,7 @@ class SmartEntryService : Service() {
         if (wakeLock.isHeld) wakeLock.release()
         running = false
         app.controller.setSmartActive(false)
-        SmartWaitService.onVisitEnded(used, endedInReach, needsDriver)
+        SmartWaitService.onVisitEnded(used, reached, tooWeak, endedInReach, needsDriver)
         SmartEntry.refresh(app)
         super.onDestroy()
     }

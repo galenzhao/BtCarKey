@@ -89,11 +89,16 @@ class OperationHistory(context: Context) {
     companion object {
         private const val PREFS = "operation_history"
         private const val KEY = "records"
-        const val MAX = 200
+        /** Range reports can come by the hundred in a day: each kind has its own room. */
+        const val MAX_COMMANDS = 300
+        const val MAX_REPORTS = 200
 
         fun accept(existing: List<OpRecord>, record: OpRecord): List<OpRecord> {
-            val next = listOf(record) + existing
-            return if (next.size > MAX) next.take(MAX) else next
+            var commands = 0
+            var reports = 0
+            return (listOf(record) + existing).filter {
+                if (it.source == OpSource.SYSTEM) ++reports <= MAX_REPORTS else ++commands <= MAX_COMMANDS
+            }
         }
 
         fun encode(record: OpRecord): String =

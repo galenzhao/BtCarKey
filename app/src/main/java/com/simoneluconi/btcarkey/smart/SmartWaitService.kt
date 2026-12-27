@@ -16,6 +16,14 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.simoneluconi.btcarkey.BtCarKeyApp
 import com.simoneluconi.btcarkey.EventLog
+import com.simoneluconi.btcarkey.auth.Serials
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * "Find the car with the screen off" (optional): some phones suspend the system's presence scan
@@ -48,16 +56,42 @@ class SmartWaitService : Service() {
     private var screenWatched = false
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (!app.smart.rewatch.value || stoppedWatching) return
-            wakeLock.acquire(REWATCH_WAKE_MS)
-            handler.removeCallbacks(rewatch)
-            // After the Bluetooth stack has suspended what was running
-            handler.postDelayed(rewatch, REWATCH_DELAY_MS)
+            searchSuspended = true
+            if (listenJob != null) {
+                // Our own scan has just been stopped too, on those phones
+                wakeLock.acquire(REWATCH_WAKE_MS)
+                startListening(REWATCH_DELAY_MS)
+            }
+            if (app.smart.rewatch.value || pausing) rewatchSoon()
         }
     }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    /** Following the signal of a car too far to connect, instead of trying to connect all the time. */
+    private var listenJob: Job? = null
+    private val gate = SignalGate()
+    private var heardAt = 0L
+    private var heard = 0
+    private var best = Int.MAX_VALUE
+    private val silenceAlarm = AlarmManager.OnAlarmListener { checkSilence() }
+
+    /** Between two waits for the link: the system's search is then all that watches for the car. */
+    private var pausing = false
+    /** The screen turned off since the system's search last started: some phones have stopped it. */
+    private var searchSuspended = false
+
+    private fun rewatchSoon() {
+        if (stoppedWatching) return
+        wakeLock.acquire(REWATCH_WAKE_MS)
+        handler.removeCallbacks(rewatch)
+        // After the Bluetooth stack has suspended what was running
+        handler.postDelayed(rewatch, REWATCH_DELAY_MS)
+    }
+
     private val rewatch = Runnable {
         when {
-            getSystemService(PowerManager::class.java).isInteractive -> Unit
+            interactive -> Unit
+            // Waiting for the link again meanwhile
+            app.controller.smartWaiting -> Unit
             SmartEntryService.running || app.controller.connected -> EventLog.log("Smart: screen off, linked: not looking again")
             else -> {
                 EventLog.log("Smart: screen off, asking the system to look for the car again")
@@ -68,6 +102,7 @@ class SmartWaitService : Service() {
             }
         }
     }
+    private val interactive get() = getSystemService(PowerManager::class.java).isInteractive
     /** Between the two halves of [SmartEntry.rewatch]: the second must always follow. */
     private var stoppedWatching = false
     private val watchAgain = Runnable(::finishRewatch)
@@ -75,6 +110,7 @@ class SmartWaitService : Service() {
     private fun finishRewatch() {
         if (!stoppedWatching) return
         stoppedWatching = false
+        if (!interactive) searchSuspended = false
         SmartEntry.rewatch(app, stop = false)
     }
 
@@ -92,6 +128,8 @@ class SmartWaitService : Service() {
         }
         instance = this
         app.controller.onSmartLink = ::onLink
+        app.controller.onSmartWeak = ::onWeakSignal
+        searchSuspended = !interactive
         ContextCompat.registerReceiver(this, screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
         screenWatched = true
         EventLog.log("Smart: finding the car with the screen off is on (${if (app.smart.waitForLink.value) "waiting for the link" else "looking again"})")
@@ -103,7 +141,9 @@ class SmartWaitService : Service() {
     /** Starts waiting, unless something says not now. */
     private fun arm() {
         alarms.cancel(alarm)
+        stopListening()
         pausedInReach = false
+        pausing = false
         if (!wanted(app)) return stopSelf()
         waitsForLink = app.smart.waitForLink.value
         if (!waitsForLink) return app.controller.setSmartWaiting(false)
@@ -131,38 +171,117 @@ class SmartWaitService : Service() {
     }
 
     private fun pause(ms: Long, why: String) {
-        EventLog.log("Smart: waiting for the link again in ${ms / 1000} s ($why)")
+        EventLog.log("Smart: waiting for the link again within ${ms / 1000} s ($why)")
         alarms.cancel(alarm)
-        // Inexact and without permission: later is fine, and it wakes the CPU, unlike a delay
-        alarms.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + ms, "BtCarKey:wait", alarm, handler)
+        // Inexact and without permission, and it wakes the CPU, unlike a delay
+        alarms.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + SmartWaitPolicy.alarmDelayMs(ms), "BtCarKey:wait", alarm, handler)
+        pausing = true
+        if (!interactive && searchSuspended) rewatchSoon()
+    }
+
+    /** The car is there but too far to connect. */
+    private fun onWeakSignal() {
+        if (SmartEntryService.running) return
+        app.controller.setSmartWaiting(false)
+        listen()
+    }
+
+    /**
+     * Follows the car's signal until it is worth connecting ([SignalGate]) or it goes silent. The one
+     * background scan of the app: low power, only after connecting kept failing, and cheaper than that.
+     */
+    private fun listen() {
+        // A car left unlocked is worth every attempt
+        if (app.smart.leftOpen.value) return pause(SmartWaitPolicy.SHORT_MS, "the signal is too weak")
+        alarms.cancel(alarm)
+        pausing = false
+        // Not the first time: the signal it opened at wasn't enough
+        if (gateOpened) gate.onFailed()
+        gateOpened = false
+        EventLog.log("Smart: too far to connect, following the signal until it reaches -${gate.openDbm} dBm, ${PhoneState.describe(this)}")
+        heardAt = SystemClock.elapsedRealtime()
+        heard = 0
+        best = Int.MAX_VALUE
+        startListening(0)
+        scheduleSilenceCheck()
+    }
+
+    private var gateOpened = false
+
+    private fun startListening(delayMs: Long) {
+        val serial = app.smart.enabledSerial.value ?: return
+        listenJob?.cancel()
+        listenJob = scope.launch {
+            delay(delayMs)
+            app.controller.listenForBoxes().collect { box -> if (Serials.same(box.serial, serial)) onHeard(-box.rssi) }
+            // Only a scan that failed ends by itself
+            listenJob = null
+            alarms.cancel(silenceAlarm)
+            pause(SmartWaitPolicy.SHORT_MS, "can't follow the signal")
+        }
+    }
+
+    private fun stopListening() {
+        alarms.cancel(silenceAlarm)
+        listenJob?.cancel() ?: return
+        listenJob = null
+        EventLog.log("Smart: signal heard $heard times" + if (heard > 0) ", at best -$best dBm" else "")
+    }
+
+    private fun onHeard(level: Int) {
+        val now = SystemClock.elapsedRealtime()
+        heardAt = now
+        heard++
+        best = minOf(best, level)
+        if (!gate.onSample(level, now)) return
+        wakeLock.acquire(HANDOVER_MS)
+        EventLog.log("Smart: signal at -$level dBm, connecting")
+        arm()
+        gateOpened = true
+    }
+
+    private fun scheduleSilenceCheck() {
+        alarms.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + SILENCE_MS, "BtCarKey:listen", silenceAlarm, handler)
+    }
+
+    private fun checkSilence() {
+        if (listenJob == null) return
+        if (SystemClock.elapsedRealtime() - heardAt < SILENCE_MS) return scheduleSilenceCheck()
+        EventLog.log("Smart: the car went silent, back to waiting for its link")
+        gate.reset()
+        arm()
     }
 
     /** The awaited link came up: the car is here. */
     private fun onLink() {
         wakeLock.acquire(HANDOVER_MS)
+        gate.reset()
+        gateOpened = false
         EventLog.log("Smart: the car's link came up while waiting, ${PhoneState.describe(this)}")
         SmartEntry.onWaitedLink(this)
         handler.postDelayed({
             if (instance === this && !SmartEntryService.running && app.controller.smartWaiting) {
                 EventLog.log("Smart: the visit didn't start")
                 app.controller.setSmartWaiting(false)
-                onVisitEnded(used = false, inReach = true, needsDriver = false)
+                onVisitEnded(used = false, reached = true, tooWeak = false, inReach = true, needsDriver = false)
             }
         }, HANDOVER_CHECK_MS)
     }
 
     private fun onVisitStarted() {
         alarms.cancel(alarm)
+        stopListening()
+        pausing = false
         app.controller.setSmartWaiting(false)
-        if (wakeLock.isHeld) wakeLock.release()
+        // Unless the system's search is about to start again
+        if (wakeLock.isHeld && !stoppedWatching) wakeLock.release()
     }
 
-    private fun onVisitEnded(used: Boolean, inReach: Boolean, needsDriver: Boolean) {
+    private fun onVisitEnded(used: Boolean, reached: Boolean, tooWeak: Boolean, inReach: Boolean, needsDriver: Boolean) {
         if (!wanted(app)) return stopSelf()
         if (!app.smart.waitForLink.value) {
             // The screen may have turned off during the visit, when there was nothing to restart
-            wakeLock.acquire(REWATCH_WAKE_MS)
-            handler.postDelayed(rewatch, REWATCH_DELAY_MS)
+            if (searchSuspended) rewatchSoon()
             return
         }
         if (needsDriver) {
@@ -170,9 +289,15 @@ class SmartWaitService : Service() {
             EventLog.log("Smart: not waiting for the link until the app is opened")
             return
         }
-        idleVisits = if (used) 0 else idleVisits + 1
+        if (tooWeak) return listen()
+        idleVisits = SmartWaitPolicy.idleVisits(idleVisits, used, reached)
         pausedInReach = inReach
-        pause(SmartWaitPolicy.pauseMs(idleVisits, inReach), if (inReach) "the car is still in reach" else "the car is gone")
+        val why = when {
+            !reached -> "never connected"
+            inReach -> "the car is still in reach"
+            else -> "the car is gone"
+        }
+        pause(SmartWaitPolicy.pauseMs(idleVisits, reached, inReach), why)
     }
 
     override fun onDestroy() {
@@ -181,12 +306,15 @@ class SmartWaitService : Service() {
             instance = null
             alarms.cancel(alarm)
             handler.removeCallbacksAndMessages(null)
+            stopListening()
             finishRewatch()
             app.controller.onSmartLink = null
+            app.controller.onSmartWeak = null
             app.controller.setSmartWaiting(false)
             if (wakeLock.isHeld) wakeLock.release()
             EventLog.log("Smart: finding the car with the screen off is off")
         }
+        scope.cancel()
         super.onDestroy()
     }
 
@@ -198,8 +326,13 @@ class SmartWaitService : Service() {
         private const val REWATCH_GAP_MS = 3_000L
         private const val REWATCH_WAKE_MS = 6_000L
         private const val HANDOVER_CHECK_MS = 15_000L
+        /** Nothing heard for this long: the car is out of range. */
+        private const val SILENCE_MS = 2 * 60_000L
 
         private var instance: SmartWaitService? = null
+
+        /** Following the signal of a car too far to connect. */
+        val listening: Boolean get() = instance?.listenJob != null
 
         private fun wanted(app: BtCarKeyApp): Boolean =
             (app.smart.waitForLink.value || app.smart.rewatch.value) && app.smart.enabledSerial.value != null && !app.smart.paused.value
@@ -223,24 +356,27 @@ class SmartWaitService : Service() {
             if (service.blocked) {
                 service.blocked = false
                 service.pause(LINKED_MS, "the app was opened")
+            } else if (service.listenJob != null) {
+                // The app connects now whatever the signal: let that link count as the arrival
+                service.arm()
             }
         }
 
         fun onVisitStarted() = instance?.onVisitStarted()
 
         /**
-         * [used]: the visit unlocked or locked. [inReach]: it ended with the car still linked.
+         * [used]: the visit unlocked or locked. [reached]: it connected. [tooWeak]: the signal didn't allow it. [inReach]: it ended with the car still linked.
          * [needsDriver]: it ended on a problem that only the driver can solve.
          */
-        fun onVisitEnded(used: Boolean, inReach: Boolean, needsDriver: Boolean) =
-            instance?.onVisitEnded(used, inReach, needsDriver)
+        fun onVisitEnded(used: Boolean, reached: Boolean, tooWeak: Boolean, inReach: Boolean, needsDriver: Boolean) =
+            instance?.onVisitEnded(used, reached, tooWeak, inReach, needsDriver)
 
         /** The system saw the car leave: no reason to keep pausing. */
         fun onDeparted() {
             val service = instance ?: return
             if (!service.pausedInReach) return
             service.pausedInReach = false
-            service.pause(SmartWaitPolicy.pauseMs(service.idleVisits, inReach = false), "the car is gone")
+            service.pause(SmartWaitPolicy.pauseMs(service.idleVisits, reached = true, inReach = false), "the car is gone")
         }
     }
 }

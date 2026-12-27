@@ -93,6 +93,12 @@ object SmartEntry {
         // A linked box doesn't advertise: "gone" then says nothing about where the car is
         present = appeared || linked
         expireSuspension(app)
+        // At the edge of range the system sees the car come and go all the time: the signal decides
+        if (!linked && SmartWaitService.listening && !app.smart.leftOpen.value) {
+            EventLog.log("Smart: Android reports ${device.name} ${if (appeared) "in" else "out of"} range: following its signal already")
+            if (!appeared) app.smart.stopResting()
+            return
+        }
         val action = PresencePolicy.onReport(
             appeared = appeared,
             linked = linked,

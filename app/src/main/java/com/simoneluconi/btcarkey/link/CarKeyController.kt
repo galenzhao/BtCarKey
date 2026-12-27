@@ -14,6 +14,7 @@ import android.os.Build
 import android.text.format.DateFormat
 import androidx.core.content.ContextCompat
 import com.simoneluconi.btcarkey.EventLog
+import no.nordicsemi.android.ble.ConnectRequest
 import com.simoneluconi.btcarkey.auth.AuthOutcome
 import com.simoneluconi.btcarkey.battery.BatteryHistory
 import com.simoneluconi.btcarkey.history.OpSource
@@ -115,6 +116,8 @@ class CarKeyController(
     val results: SharedFlow<CommandResult> = _results.asSharedFlow()
 
     private var manager: BoxBleManager? = null
+    /** [manager]'s connection request, to call it off. */
+    private var request: ConnectRequest? = null
     private var session: ProtocolSession? = null
     /** Counts sessions, so the battery history keeps one row per connection. */
     private var links = 0L
@@ -130,6 +133,11 @@ class CarKeyController(
         private set
     /** Called when the link comes up while [smartWaiting]. */
     var onSmartLink: (() -> Unit)? = null
+    /** Called, again and again while it lasts, when the signal is too weak to connect while [smartWaiting]. */
+    var onSmartWeak: (() -> Unit)? = null
+    private val _weakSignal = MutableStateFlow(false)
+    /** This connection request keeps failing: the car is there, at the edge of range. */
+    val weakSignal: StateFlow<Boolean> = _weakSignal.asStateFlow()
     /**
      * How many shortcut commands are holding the link. More than one when a second tap starts a
      * service before the previous one has released.
@@ -346,6 +354,9 @@ class CarKeyController(
     /** Devices in range, of any known protocol, for adding one. Scans while collected: bound it in time. */
     fun scanForBoxes(): Flow<FoundBox> = scanner.scan().onEach { scanned[it.mac] = it.device }
 
+    /** The same in low power, to follow the signal of a car too far to connect. */
+    fun listenForBoxes(): Flow<FoundBox> = scanner.scan(lowPower = true).onEach { scanned[it.mac] = it.device }
+
     @SuppressLint("MissingPermission")
     private fun start() {
         if (!wanted) return
@@ -401,19 +412,21 @@ class CarKeyController(
 
     @SuppressLint("MissingPermission")
     private fun connect(serial: String, protocol: KeyProtocol, device: BluetoothDevice) {
-        val m = BoxBleManager(context, protocol.gatt) { bytes -> session?.onData(bytes) }
+        lateinit var m: BoxBleManager
+        m = BoxBleManager(context, protocol.gatt, onWeakSignal = { scope.launch(Dispatchers.Main) { onWeakSignal(m) } }) { bytes -> session?.onData(bytes) }
         manager = m
+        _weakSignal.value = false
         target = serial
         m.setConnectionObserver(Observer(m, serial, protocol))
         _state.value = LinkState.Connecting(serial, waiting = false)
         EventLog.log("Connecting to $serial (${protocol.displayName}) at ${device.address}")
         // A direct attempt first: quick when the car is near. autoConnect = true keeps the link
         // armed after a link loss (the library reconnects by itself)
-        m.connect(device)
+        request = m.connect(device)
             .useAutoConnect(true)
             .retry(1, 300)
             .fail { _, reason -> if (m === manager) onConnectFailed(m, serial, device, reason, waiting = false) }
-            .enqueue()
+            .also { it.enqueue() }
         watchAddress(m, serial, device)
     }
 
@@ -426,10 +439,17 @@ class CarKeyController(
     private fun waitFor(m: BoxBleManager, serial: String, device: BluetoothDevice) {
         _state.value = LinkState.Connecting(serial, waiting = true)
         EventLog.log("Device not reachable now, waiting for it in low-power mode")
-        m.connect(device)
+        request = m.connect(device)
             .useAutoConnect(true, false)
             .fail { _, reason -> if (m === manager) onConnectFailed(m, serial, device, reason, waiting = true) }
-            .enqueue()
+            .also { it.enqueue() }
+    }
+
+    private fun onWeakSignal(m: BoxBleManager) {
+        if (m !== manager || m.isConnected) return
+        _weakSignal.value = true
+        // On screen, or for a command, it goes on trying: someone is waiting for it
+        if (smartWaiting && !smartActive && !foreground && commandBursts == 0) onSmartWeak?.invoke()
     }
 
     /** One short scan, while the app is open and still not connected: the device may have a new address. */
@@ -499,6 +519,7 @@ class CarKeyController(
         override fun onDeviceConnected(device: BluetoothDevice) {
             if (m !== manager) return
             EventLog.log("Connected, discovering services")
+            _weakSignal.value = false
             if (smartWaiting) onSmartLink?.invoke()
         }
 
@@ -824,6 +845,9 @@ class CarKeyController(
         manager?.let { m ->
             manager = null
             m.setConnectionObserver(null)
+            // A disconnection only queues behind a request still trying, which would go on by itself for good
+            request?.cancelPendingConnection()
+            request = null
             m.disconnect().then { m.close() }.enqueue()
         }
         target = null

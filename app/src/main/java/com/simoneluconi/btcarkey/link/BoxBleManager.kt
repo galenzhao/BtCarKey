@@ -3,6 +3,7 @@ package com.simoneluconi.btcarkey.link
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCharacteristic
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import com.simoneluconi.btcarkey.EventLog
 import com.simoneluconi.btcarkey.protocol.GattProfile
@@ -20,10 +21,13 @@ import kotlin.coroutines.resume
 class BoxBleManager(
     context: Context,
     private val profile: GattProfile,
+    /** Attempts keep failing: the car is there, but the signal is too weak to connect. Any thread. */
+    private val onWeakSignal: () -> Unit,
     private val onData: (ByteArray) -> Unit,
 ) : BleManager(context) {
     private var writeTarget: BluetoothGattCharacteristic? = null
     private var notifySource: BluetoothGattCharacteristic? = null
+    private val attempts = FailedAttempts()
 
     // DEBUG shows how each connection is opened (connectGatt with or without autoConnect), which is
     // what tells a cheap low-power wait from repeated direct attempts in a field log
@@ -31,7 +35,11 @@ class BoxBleManager(
 
     override fun log(priority: Int, message: String) {
         // Never the raw bytes: a pairing write carries the device key in clear
-        if (priority >= Log.DEBUG) GattLogFilter.filter(message)?.let { EventLog.log("GATT: $it") }
+        if (priority < Log.DEBUG) return
+        val line = GattLogFilter.filter(message) ?: return
+        val reading = synchronized(attempts) { attempts.read(line, SystemClock.elapsedRealtime()) }
+        reading.log?.let { EventLog.log("GATT: $it") }
+        if (reading.weak) onWeakSignal()
     }
 
     override fun isRequiredServiceSupported(gatt: BluetoothGatt): Boolean {

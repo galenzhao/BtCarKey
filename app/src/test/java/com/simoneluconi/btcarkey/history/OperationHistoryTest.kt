@@ -22,12 +22,23 @@ class OperationHistoryTest {
     fun `newest stays first and the list stops at the cap`() {
         val first = OpRecord(1, OpAction.UNLOCK, OpSource.MANUAL, OpOutcome.DONE, "s")
         var list = OperationHistory.accept(emptyList(), first)
-        repeat(OperationHistory.MAX) { i ->
+        repeat(OperationHistory.MAX_COMMANDS) { i ->
             list = OperationHistory.accept(list, first.copy(at = i + 2L))
         }
-        assertEquals(OperationHistory.MAX, list.size)
-        assertEquals(OperationHistory.MAX + 1L, list.first().at)
+        assertEquals(OperationHistory.MAX_COMMANDS, list.size)
+        assertEquals(OperationHistory.MAX_COMMANDS + 1L, list.first().at)
         assertEquals(2L, list.last().at)
+    }
+
+    @Test
+    fun `range reports never push out unlock and lock`() {
+        val unlock = OpRecord(1, OpAction.UNLOCK, OpSource.MANUAL, OpOutcome.DONE, "s")
+        var list = OperationHistory.accept(emptyList(), unlock)
+        repeat(OperationHistory.MAX_REPORTS * 2) { i ->
+            list = OperationHistory.accept(list, OperationHistory.presence("s", appeared = i % 2 == 0, OpWhy.STARTED, i + 2L))
+        }
+        assertEquals(OperationHistory.MAX_REPORTS + 1, list.size)
+        assertEquals(unlock, list.last())
     }
 
     @Test

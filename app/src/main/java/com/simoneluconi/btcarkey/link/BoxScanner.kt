@@ -33,11 +33,12 @@ data class FoundBox(
  * Bluetooth controller, then each protocol says whether a result is one of its devices.
  * Only runs while collected, and callers always bound it with a timeout: scanning is the
  * expensive part of BLE, so it is used to add a device or to learn its address, never to wait for it.
+ * The one exception, [scan] with lowPower, is for a car too far to connect (SmartWaitService).
  */
 class BoxScanner(private val context: Context) {
 
     @SuppressLint("MissingPermission")
-    fun scan(): Flow<FoundBox> = callbackFlow {
+    fun scan(lowPower: Boolean = false): Flow<FoundBox> = callbackFlow {
         val scanner = context.getSystemService(BluetoothManager::class.java)?.adapter?.bluetoothLeScanner
         if (scanner == null) {
             EventLog.log("Scan: Bluetooth is off")
@@ -65,9 +66,17 @@ class BoxScanner(private val context: Context) {
                 is AdFilter.Service -> ScanFilter.Builder().setServiceUuid(ParcelUuid(filter.uuid)).build()
             }
         }
-        val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
-        EventLog.log("Scan: started")
-        scanner.startScan(filters, settings, callback)
+        val settings = ScanSettings.Builder()
+            .setScanMode(if (lowPower) ScanSettings.SCAN_MODE_LOW_POWER else ScanSettings.SCAN_MODE_LOW_LATENCY)
+            .build()
+        EventLog.log(if (lowPower) "Scan: started, low power" else "Scan: started")
+        try {
+            scanner.startScan(filters, settings, callback)
+        } catch (e: Exception) {
+            // Bluetooth going off, or the permission taken away
+            EventLog.log("Scan: refused (${e.javaClass.simpleName})")
+            close()
+        }
         awaitClose {
             runCatching { scanner.stopScan(callback) }
             EventLog.log("Scan: stopped")

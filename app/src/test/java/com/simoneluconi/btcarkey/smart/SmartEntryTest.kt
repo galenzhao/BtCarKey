@@ -206,20 +206,32 @@ class PresencePolicyTest {
 }
 
 class SmartWaitPolicyTest {
-    private val minute = 60_000L
+    private val second = 1_000L
 
     @Test
     fun `waits again soon after a real visit`() {
-        assertEquals(30_000L, SmartWaitPolicy.pauseMs(idleVisits = 0, inReach = false))
-        assertEquals(10 * minute, SmartWaitPolicy.pauseMs(idleVisits = 0, inReach = true))
+        assertEquals(0, SmartWaitPolicy.idleVisits(before = 5, used = true, reached = true))
+        assertEquals(30 * second, SmartWaitPolicy.pauseMs(idleVisits = 0, reached = true, inReach = false))
     }
 
     @Test
-    fun `visits for nothing space out, up to a limit`() {
-        assertEquals(listOf(30_000L, minute, 2 * minute, 4 * minute, 8 * minute, 10 * minute),
-            (1..6).map { SmartWaitPolicy.pauseMs(it, inReach = false) })
-        assertEquals(listOf(10, 20, 40, 60, 60).map { it * minute }, (1..5).map { SmartWaitPolicy.pauseMs(it, inReach = true) })
-        assertEquals(60 * minute, SmartWaitPolicy.pauseMs(1000, inReach = true))
+    fun `visits that connected for nothing space out, up to two minutes`() {
+        assertEquals(3, SmartWaitPolicy.idleVisits(before = 2, used = false, reached = true))
+        assertEquals(listOf(30, 60, 120, 120).map { it * second }, (1..4).map { SmartWaitPolicy.pauseMs(it, reached = true, inReach = false) })
+        assertEquals(120 * second, SmartWaitPolicy.pauseMs(1000, reached = true, inReach = true))
+    }
+
+    @Test
+    fun `visits that never connected don't add up`() {
+        assertEquals(2, SmartWaitPolicy.idleVisits(before = 2, used = false, reached = false))
+        assertEquals(30 * second, SmartWaitPolicy.pauseMs(idleVisits = 1000, reached = false, inReach = false))
+    }
+
+    @Test
+    fun `an alarm that comes 75 percent late is still in time`() {
+        listOf(SmartWaitPolicy.SHORT_MS, SmartWaitPolicy.MAX_MS).forEach { ms ->
+            assertTrue(SmartWaitPolicy.alarmDelayMs(ms) * 175 / 100 <= ms)
+        }
     }
 }
 

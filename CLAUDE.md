@@ -48,7 +48,8 @@ the protocol id (devices from before ids existed are FTK). Keys are opaque bytes
 
 ## Battery rules (don't break them)
 
-No background scanning, no polling, autoConnect for waiting, disconnect 20 s after the app leaves the
+No background scanning (one agreed exception: `SmartWaitService` follows the signal in low power while the
+car is too far to connect, until it is stronger or silent), no polling, autoConnect for waiting, disconnect 20 s after the app leaves the
 screen unless "Stay connected" is on, low-power connection interval in the background, and no
 automatic retries on problems the driver must solve (wrong key...).
 
