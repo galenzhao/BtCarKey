@@ -51,6 +51,14 @@ class FailedAttemptsTest {
     }
 
     @Test
+    fun `a run that just stops is counted on the next line`() {
+        val attempts = FailedAttempts()
+        repeat(4) { attempts.read(failed, it * 1000L) }
+        assertEquals("$failed after 4 failed attempts", attempts.read(failed, 60_000).log)
+        assertEquals(failed, attempts.read(failed, 120_000).log)
+    }
+
+    @Test
     fun `an attempt that found nobody, and any other line, go to the log as they are`() {
         val attempts = FailedAttempts()
         val timeout = "[Callback] Connection state changed with status: 147 and new state: 0 (DISCONNECTED)"

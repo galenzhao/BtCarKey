@@ -50,11 +50,13 @@ class BtCarKeyApp : Application() {
     override fun onCreate() {
         super.onCreate()
         EventLog.init(this)
+        Diagnostics.logCrashes()
         EventLog.log("App started, ${PhoneState.describe(this)}")
         watchScreen()
         store = DeviceStore(this)
         settings = AppSettings(this)
         smart = SmartEntrySettings(this)
+        Diagnostics.start(this, smart, scope)
         history = OperationHistory(this)
         battery = BatteryHistory(this)
         battery.onRecorded = { serial ->
@@ -122,7 +124,7 @@ class BtCarKeyApp : Application() {
                     Intent.ACTION_USER_PRESENT -> "unlocked"
                     else -> return
                 }
-                EventLog.log("Smart: screen $which, ${PhoneState.describe(context)}")
+                EventLog.log("Smart: screen $which, ${PhoneState.describe(context)}, ${PhoneState.battery(context)}")
             }
         }, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
     }

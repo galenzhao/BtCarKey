@@ -7,10 +7,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 import java.io.FileOutputStream
+import java.io.RandomAccessFile
 import java.io.Writer
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -26,15 +28,21 @@ import java.util.concurrent.atomic.AtomicInteger
 object EventLog {
     private const val TAG = "BtCarKey"
     private const val MAX_LINES = 400
-    /** Each file holds 512 KB; the current one and two older ones are kept. */
-    private const val MAX_FILE_BYTES = 512L * 1024
-    private const val KEPT_FILES = 3
+    /** Each file holds 10 MB, 200 MB in all: generous while smart unlock is being tuned in the field, to cut once it is settled. */
+    private const val MAX_FILE_BYTES = 10L * 1024 * 1024
+    private const val KEPT_FILES = 20
+    /** Sharing sends the newest files only: the whole log is too big for a mail. The PC reads it all. */
+    private const val SHARED_FILES = 2
+    /** How much of the files' end is read for the screen at startup. */
+    private const val RESTORE_BYTES = 512L * 1024
     /** Bumped when older log files must not survive (2: GATT lines without raw bytes). */
     private const val LOG_FORMAT = 2
     private const val FORMAT_KEY = "format"
     private val dateTimeFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS")
     /** Where the time starts in a [dateTimeFormat] stamp: the app's log shows the time only. */
     private const val TIME_START = 11
+    /** Lines that come by the second: in the file only. */
+    private val fileOnly = listOf("Smart: sample ", "Smart: heard ")
 
     private val _lines = MutableStateFlow<List<String>>(emptyList())
     /** The latest lines, oldest first. */
@@ -65,31 +73,46 @@ object EventLog {
 
     /** Time and message, as the on-screen log shows them. Sample lines stay in the file only. */
     internal fun shownFromFile(fileLine: String): String? {
-        if (fileLine.isBlank() || fileLine.contains("Smart: sample ")) return null
+        if (fileLine.isBlank() || fileOnly.any(fileLine::contains)) return null
         return if (fileLine.length > TIME_START) fileLine.substring(TIME_START) else fileLine
     }
 
-    /** Puts the recent file lines back on screen. Newest files last, so order stays oldest first. */
+    /** Puts the recent file lines back on screen. */
     private fun restoreScreen(dir: File) {
-        val kept = ArrayDeque<String>()
-        val files = ((KEPT_FILES - 1 downTo 1).map { dir.resolve("events.$it.txt") } + dir.resolve("events.txt"))
-        for (stored in files) {
-            if (!stored.exists()) continue
-            stored.bufferedReader().useLines { lines ->
-                for (line in lines) {
-                    val shown = shownFromFile(line) ?: continue
-                    kept.addLast(shown)
-                    if (kept.size > MAX_LINES) kept.removeFirst()
-                }
-            }
-        }
-        _lines.value = kept.toList()
+        _lines.value = recentLines(storedFiles(dir), RESTORE_BYTES)
     }
 
-    /** The log files, oldest first, for sharing. */
+    /**
+     * The last [MAX_LINES] lines to show from [files] (oldest first), oldest first. Reads [budget]
+     * bytes at most, from the end: the whole log would hold up the app's start.
+     */
+    internal fun recentLines(files: List<File>, budget: Long): List<String> {
+        val chunks = ArrayDeque<String>()
+        var left = budget
+        for (stored in files.asReversed()) {
+            if (left <= 0) break
+            val size = stored.length()
+            val take = minOf(size, left)
+            val bytes = ByteArray(take.toInt())
+            RandomAccessFile(stored, "r").use {
+                it.seek(size - take)
+                it.readFully(bytes)
+            }
+            val text = bytes.toString(Charsets.UTF_8)
+            // Cut in the middle: the first line is only a piece
+            chunks.addFirst(if (take < size) text.substringAfter('\n', "") else text)
+            left -= take
+        }
+        return chunks.flatMap { it.lineSequence() }.mapNotNull(::shownFromFile).takeLast(MAX_LINES)
+    }
+
+    private fun storedFiles(dir: File): List<File> =
+        ((KEPT_FILES - 1 downTo 1).map { dir.resolve("events.$it.txt") } + dir.resolve("events.txt")).filter { it.exists() }
+
+    /** The newest log files, oldest first, for sharing. */
     fun files(): List<File> {
         val dir = file?.parentFile ?: return emptyList()
-        return ((KEPT_FILES - 1 downTo 1).map { dir.resolve("events.$it.txt") } + dir.resolve("events.txt")).filter { it.exists() }
+        return storedFiles(dir).takeLast(SHARED_FILES)
     }
 
     /**
@@ -109,6 +132,11 @@ object EventLog {
             queued.incrementAndGet()
             writer.execute { append(target, "$stamp $text\n") }
         }
+    }
+
+    /** Waits, briefly, until everything logged so far is in the file. */
+    internal fun flush() {
+        runCatching { writer.submit { out?.flush() }.get(1, TimeUnit.SECONDS) }
     }
 
     fun clearScreen() {

@@ -41,7 +41,11 @@ class SmartWaitService : Service() {
     private val app get() = application as BtCarKeyApp
     private val handler = Handler(Looper.getMainLooper())
     private val alarms by lazy { getSystemService(AlarmManager::class.java) }
-    private val alarm = AlarmManager.OnAlarmListener { arm() }
+    private val alarm = AlarmManager.OnAlarmListener {
+        EventLog.log("Smart: the pause is over after ${(SystemClock.elapsedRealtime() - pausedAt) / 1000} s, ${PhoneState.describe(this)}")
+        arm()
+    }
+    private var pausedAt = 0L
     /** Holds the CPU from the link coming up until the visit takes over with its own lock. */
     private val wakeLock by lazy {
         getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "BtCarKey:wait").apply {
@@ -176,6 +180,7 @@ class SmartWaitService : Service() {
         // Inexact and without permission, and it wakes the CPU, unlike a delay
         alarms.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + SmartWaitPolicy.alarmDelayMs(ms), "BtCarKey:wait", alarm, handler)
         pausing = true
+        pausedAt = SystemClock.elapsedRealtime()
         if (!interactive && searchSuspended) rewatchSoon()
     }
 
@@ -233,7 +238,10 @@ class SmartWaitService : Service() {
         heardAt = now
         heard++
         best = minOf(best, level)
-        if (!gate.onSample(level, now)) return
+        val asked = gate.openDbm
+        val open = gate.onSample(level, now)
+        EventLog.log("Smart: heard -$level, connecting from -$asked, ${PhoneState.describe(this)}", screen = false)
+        if (!open) return
         wakeLock.acquire(HANDOVER_MS)
         EventLog.log("Smart: signal at -$level dBm, connecting")
         arm()

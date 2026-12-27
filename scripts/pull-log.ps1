@@ -26,7 +26,7 @@ $target = Join-Path $dir "events-$stamp.txt"
 
 Step "Reading the log from $(Get-PhoneModel $adb $Phone)"
 $parts = @()
-foreach ($name in @('events.2.txt', 'events.1.txt', 'events.txt')) {
+foreach ($name in @(19..1 | ForEach-Object { "events.$_.txt" }) + 'events.txt') {
     $text = & $adb -s $Phone exec-out run-as $package cat "files/log/$name" 2>$null
     if ($LASTEXITCODE -eq 0 -and $text) { $parts += $text }
 }

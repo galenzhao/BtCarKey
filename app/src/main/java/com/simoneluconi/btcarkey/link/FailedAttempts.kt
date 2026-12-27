@@ -31,14 +31,16 @@ class FailedAttempts {
             linkUp = true
             val failed = count
             count = 0
-            return Reading(if (failed > 1) "$message after $failed failed attempts" else message)
+            return Reading(message + ended(failed))
         }
         if (linkUp || status != GATT_ERROR) {
             // A real disconnection, or an attempt that found nobody
             linkUp = false
+            val failed = count
             count = 0
-            return Reading(message)
+            return Reading(message + ended(failed))
         }
+        val before = if (now - lastAt > RUN_GAP_MS) count else 0
         if (count == 0 || now - lastAt > RUN_GAP_MS) {
             count = 0
             firstAt = now
@@ -49,12 +51,15 @@ class FailedAttempts {
         val weak = count >= MIN_COUNT && now - firstAt >= MIN_MS
         val line = when {
             weak -> "$count failed attempts in ${(now - firstAt) / 1000} s, the signal is too weak"
-            count == 1 -> message
+            count == 1 -> message + ended(before)
             else -> null
         }
         if (weak) count = 0
         return Reading(line, weak)
     }
+
+    /** The failures of a run that were not logged one by one. */
+    private fun ended(failed: Int) = if (failed > 1) " after $failed failed attempts" else ""
 
     companion object {
         const val MIN_COUNT = 6

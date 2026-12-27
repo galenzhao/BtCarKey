@@ -676,9 +676,10 @@ class CarKeyController(
         // The flow's value is null when free, so the wait itself must yield something non-null
         val free = withTimeoutOrNull(BUSY_WAIT_MS) { _busy.first { it == null }; true } ?: false
         if (!free) {
-            EventLog.log("Command: $command dropped, ${_busy.value} still running")
+            EventLog.log("Command: $command ($source) dropped, ${_busy.value} still running")
             return finish(CommandResult.Failed(command, "Another command is still running"), source)
         }
+        EventLog.log("Command: $command asked by $source, link ${_state.value.javaClass.simpleName}")
         val result = if (config.method == ActionConfig.Method.REMOTE) pressSequence(command, config) else sendNow(command)
         return finish(result, source)
     }
